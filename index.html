@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>儿童识字乐园 · 100句话快速掌握常用汉字</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-top">
+      <div class="brand">
+        <span class="logo">📖</span>
+        <div class="brand-text">
+          <h1>儿童识字乐园</h1>
+          <p>100句好玩的话 · 快速掌握常用汉字 · 拼音标注 · 语音朗读</p>
+        </div>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-label">已掌握 <b id="progressCount">0</b> / <span id="progressTotal">100</span></div>
+        <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <label class="control">
+        <span class="control-label">🔊 朗读声音</span>
+        <select id="voiceSelect" title="选择中文语音包"></select>
+      </label>
+      <label class="control">
+        <span class="control-label">🐢 语速 <b id="rateLabel">0.8×</b></span>
+        <input type="range" id="rateRange" min="0.5" max="1.2" step="0.1" value="0.8" />
+      </label>
+      <label class="control control-check">
+        <input type="checkbox" id="pinyinToggle" checked />
+        <span>显示拼音</span>
+      </label>
+      <div class="control control-buttons">
+        <button id="btnPlayAll" class="btn btn-primary">▶ 连读全部</button>
+        <button id="btnStop" class="btn">⏹ 停止</button>
+        <button id="btnRandom" class="btn">🎲 随机一句</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="statusBar" class="status-bar"></div>
+
+  <main id="content" class="content"></main>
+
+  <footer class="app-footer">
+    <p>💡 小提示：点「🔊 朗读」听整句，点任意<strong>汉字</strong>听单字发音；点 <strong>⭐</strong> 标记已掌握。</p>
+    <p class="footer-note">语音朗读使用系统自带中文语音包（Windows 自带 Huihui / Kangkang 等，Edge/Chrome 均可离线使用）。</p>
+  </footer>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

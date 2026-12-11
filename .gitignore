@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Node / build
+node_modules/
+dist/
+build/
+
+# 日志
+*.log
