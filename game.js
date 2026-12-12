@@ -112,6 +112,8 @@
 
   // 只选系统标记为本机服务的中文声音，禁止自动回退到在线合成。
   const synth = window.speechSynthesis;
+  const lessonVoice = $('lessonVoice');
+  let voiceCheck, activeClip;
   let voice = null, speechId = 0, audio, speechTimer;
   function sound(notes) {
     if (!state.sound || !window.AudioContext) return;
@@ -134,6 +136,7 @@
   function stopSpeech() {
     speechId++;
     clearTimeout(speechTimer);
+    if (activeClip === lessonVoice) stopClip();
     if (cheer) {
       cheer.onended = null;
       cheer.pause();
@@ -151,7 +154,6 @@
       if (speechId !== id) return;
       stopSpeech();
       voice = null;
-      speechUI();
       if (playing()) bubble(target().text, 8000);
     };
     try {
@@ -189,17 +191,14 @@
     cheer = clip;
     duckMusic(true);
     // 先欢呼再读句子；切题、暂停、点字时，取消旧回调，避免两路声音抢读。
-    function finish(failed) {
+    function finish() {
       if (cheer !== clip) return;
-      stopSpeech();
-      speak((failed ? cheers[index] : '') + target().text);
+      readSentence();
     }
-    clip.onended = () => finish(false);
-    clip.onerror = () => finish(true);
-    clip.play().catch(() => finish(true));
+    clip.onended = clip.onerror = finish;
+    clip.play().catch(finish);
   }
   // 同一文件中的短配音按带调音节索引，避免让浏览器直接朗读拉丁字母。
-  let voiceCheck, activeClip;
   function stopClip() {
     clearInterval(voiceCheck);
     if (activeClip) {
@@ -212,28 +211,34 @@
   function readAnswer({char,pinyin}, done) {
     playClip($('raceVoice'),window.raceVoiceClips?.[pinyin],`答对了！这是${char}字。`,done);
   }
-  function playClip(player,clip,text,done,phrase) {
+  function playClip(player,clip,text,done,phrase,rate=1) {
     stopClip();
-    if (!state.speech || !clip || player.error) {
+    const fallback=()=>{
       phrase?.();
-      if (state.speech) speak(text);
-      done();
-      return;
-    }
-    activeClip=player;
-    const [from,to,phraseStart] = clip;
-    const deadline = performance.now()+7000;
-    const finish = (failed=false) => {
-      if (player.onerror !== fail) return;
-      stopClip();
-      phrase?.();
-      if (failed) speak(text);
+      if (canSpeak()) speak(text,.78*rate);
+      else if (player===lessonVoice && state.speech) bubble('请检查游戏配音文件',3500);
       done();
     };
-    const fail = () => finish(true);
+    if (!state.speech || !clip || player.error) return fallback();
+    activeClip=player;
+    const [from,to,phraseStart] = clip;
+    const deadline = performance.now()+3000+(to-from)*1000/rate;
+    const finish = (error=null) => {
+      if (player.onerror !== fail) return;
+      stopClip();
+      if (error?.name==='NotAllowedError' && player===lessonVoice) {
+        bubble('点「读句子」，听我读！',3500);
+        return done();
+      }
+      if (error) return fallback();
+      phrase?.();
+      done();
+    };
+    const fail = error => finish(error || true);
     player.onerror = fail;
     duckMusic(true);
     const play = () => {
+      player.playbackRate = rate;
       player.currentTime = from;
       player.play().catch(fail);
     };
@@ -249,22 +254,26 @@
     if (player.readyState) play();
     else player.onloadedmetadata = play;
   }
-  function speechUI() {
-    $('listen').hidden = !playing() && !canSpeak();
-    $('listen').querySelector('use').setAttribute('href', canSpeak() ? '#volume' : '#eye');
-    $('listen').querySelector('span').textContent = canSpeak() ? '再听一次' : '看句子';
-    $('voiceInfo').textContent = voice ? `离线声音：${voice.name}` : '没有可用的本机中文声音，可点「看句子」和空格看提示。';
+  function readSentence(rate=1) {
+    stopSpeech();
+    if (!state.speech) return;
+    const {text}=target();
+    playClip(lessonVoice,window.lessonSentences?.[text],text,()=>{},null,rate);
+  }
+  function readSlot(slot,done=()=>{}) {
+    stopSpeech();
+    if (!state.speech) return done();
+    const {chars,pinyin}=target();
+    // 同一汉字在不同位置可能变调或读轻声，以格子上方的拼音为准。
+    playClip(lessonVoice,window.lessonReadings?.[pinyin[slot]],chars[slot],done);
   }
   function voices() {
-    const old = voice;
     const list = synth?.getVoices().filter(v => v.localService && /^zh(?:[-_]|$)/i.test(v.lang)) || [];
     voice = list.find(v => /^zh[-_]CN/i.test(v.lang)) || list[0] || null;
-    speechUI();
-    if (!old && voice && playing() && !panel.open && !race.open && !snake.open && !builder.open) speak(target().text);
   }
   $('listen').onclick = () => {
-    if (canSpeak()) speak(target().text);
-    else bubble(target().text, 10000);
+    if (state.speech) readSentence();
+    else bubble('请在设置中开启中文朗读',3500);
   };
   window.addEventListener('pagehide',() => { stopSpeech(); stopClip(); music.pause(); });
 
@@ -416,7 +425,7 @@
       pair.append(el('small','',pinyin[i]),ch);
       word.append(i===0 ? punctuation[0] : '',pair,punctuation[i+1]);
       word.onclick = () => {
-        speak(ch);
+        readSlot(i);
         word.animate([{transform:'translateY(-6px)'},{transform:'none'}],{duration:300});
       };
       $('slots').append(word);
@@ -453,7 +462,7 @@
       slots.forEach((id,i) => {
         const cell = id === null ? el('button','cell') : piece(id);
         if (id === null) {
-          cell.setAttribute('aria-label',`第${i+1}格，点一下看提示`);
+          cell.setAttribute('aria-label',`第${i+1}格，点一下听读音、看字形`);
           if (i === nextSlot()) cell.classList.add('first');
         }
         const py = target().pinyin[i];
@@ -470,7 +479,6 @@
       }
     } else completed();
     stats();
-    speechUI();
     bubble();
     layout();
   }
@@ -487,19 +495,20 @@
       return;
     }
     if (playing()) {
-      speak(target().text);
+      readSentence();
       if (!state.completed.length && !state.round.credited.some(Boolean)) {
         hop();
         hint(0,'guide');
       }
     }
   }
-  function move(id, slot) {
+  function move(id, slot, clicked=false) {
     const sun = state.sunlight;
     if (pendingGame()) return;
     if (!C.move(state,id,slot)) {
       select(null);
       if (slot !== null && target().chars[id] !== target().chars[slot]) hop('wiggle');
+      if (clicked) readSlot(slot);
       return;
     }
     save();
@@ -511,8 +520,10 @@
       bubble(cheers[index],1600);
       fireworks();
       sound([523,659,784,1047]);
-      victoryVoice(index);
+      if (clicked) readSlot(slot,()=>victoryVoice(index));
+      else victoryVoice(index);
     } else if (slot !== null) {
+      if (clicked) readSlot(slot);
       const node = $('slots').children[slot];
       node.classList.add('found');
       sparks(node);
@@ -543,11 +554,14 @@
   function clickBlock(node) {
     if (!playing()) return;
     const cell = node.closest('[data-slot]'), block = node.closest('.piece');
-    if (block && +block.dataset.id === selected) select(null);
-    else if (cell && selected !== null) move(selected,+cell.dataset.slot);
+    if (block && +block.dataset.id === selected) {
+      select(null);
+      if (cell) readSlot(+cell.dataset.slot);
+    }
+    else if (cell && selected !== null) move(selected,+cell.dataset.slot,true);
     else if (block) {
       select(+block.dataset.id);
-      speak(target().chars[selected]);
+      readSlot(cell ? +cell.dataset.slot : selected);
     } else if (cell) hint(+cell.dataset.slot,'hint');
     else if (node.closest('#tray') && selected !== null) move(selected,null);
   }
@@ -617,7 +631,7 @@
       const block = $('tray').querySelector(`[data-id="${findPiece(slot)}"]`);
       node.classList.add('spell');
       block.classList.add('spell');
-      speak(target().chars[slot]);
+      readSlot(slot);
       hintTimer = setTimeout(() => {
         node.classList.remove('spell');
         block.classList.remove('spell');
@@ -626,7 +640,7 @@
     }
     node.classList.add(kind==='guide'?'guide':'hint');
     node.textContent = target().chars[slot];
-    if (kind==='hint') speak(target().chars[slot]);
+    if (kind==='hint') readSlot(slot);
     hintTimer = setTimeout(() => {
       node.classList.remove('hint','guide','spell');
       node.textContent = '';
@@ -635,11 +649,11 @@
   $('hero').onclick = $('bubble').onclick = () => {
     hop();
     if (playing()) hint(nextSlot(),'hint');
-    else speak(target().text);
+    else readSentence();
   };
   $('pet').onclick = () => {
     $('pet').animate([{transform:'translateY(-14px)'},{transform:'none'}],330);
-    if (!playing()) return speak(target().text);
+    if (!playing()) return readSentence();
     const slot = nextSlot();
     hint(slot,'hint');
     sparks($('tray').querySelector(`[data-id="${findPiece(slot)}"]`));
@@ -661,7 +675,7 @@
         break;
       }
       case '回声之耳':
-        if (canSpeak()) speak(target().text,.58);
+        if (state.speech) readSentence(.75);
         else bubble(target().text,12000);
         sparks($('listen'));
         break;
@@ -692,7 +706,7 @@
     // 等胜利配音和整句朗读结束后再进入本轮小游戏。
     function launch() {
       if (!pendingGame() || panel.open || race.open || snake.open || builder.open || document.hidden) return;
-      if ((cheer || synth?.speaking) && performance.now()<deadline) {
+      if (activeClip===lessonVoice || ((cheer || synth?.speaking) && performance.now()<deadline)) {
         bonusTimer=setTimeout(launch,200);
         return;
       }
@@ -706,7 +720,7 @@
     if (build) $('build').click();
     else if (playing()) {
       bubble('回来啦！继续拼字吧！',2000);
-      speak(target().text);
+      readSentence();
     }
   }
   const flight = window.createStarRace({
@@ -821,7 +835,7 @@
         begin();
         bubble(state.nextPlan ? `下一句就学「${key}」！` : `拼好这句，解锁${C.planFor(key).name}！`,4500);
       } else if (pendingGame()) scheduleBonus();
-      else if (playing()) speak(target().text);
+      else if (playing()) readSentence();
     }
   });
   function enterHome(plans=false,key) {
@@ -837,6 +851,7 @@
   $('settings').onclick = () => {
     $('sound').checked = state.sound;
     $('speech').checked = state.speech;
+    $('voiceInfo').textContent = '游戏已内置整句和单字朗读，无需安装中文语音包。';
     $('saveInfo').textContent = '';
     show('options','休息一下');
   };
@@ -844,9 +859,7 @@
   $('speech').onchange = e => {
     state.speech=e.target.checked;
     save();
-    if (state.speech) voices();
-    else stopSpeech();
-    speechUI();
+    if (!state.speech) stopSpeech();
   };
   $('save').onclick = () => {
     const link = el('a','');
@@ -879,7 +892,7 @@
   };
   window.addEventListener('resize',() => { layout(); world(); });
   new ResizeObserver(world).observe($('scenery'));
-  begin();
   voices();
+  begin();
   synth?.addEventListener('voiceschanged',voices);
 })();

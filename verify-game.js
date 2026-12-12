@@ -4,6 +4,7 @@ global.window = {};
 require('./data.js');
 require('./game-data-adapter.js');
 require('./game-core.js');
+require('./lesson-voice.js');
 require('./race-voice.js');
 require('./snake-voice.js');
 require('./snake.js');
@@ -11,9 +12,17 @@ assert(window.snakeVoiceClips.oops[1]>window.snakeVoiceClips.oops[0]);
 const C = window.Craft;
 const roundTrip = state => C.restore(JSON.stringify(state));
 assert.equal(C.sentences.size, window.SENTENCE_GROUPS.flatMap(g => g.items).length);
+const lessonClips=[...Object.values(window.lessonReadings),...Object.values(window.lessonSentences)];
+let previousEnd=0;
+for (const [start,end] of lessonClips.sort((a,b)=>a[0]-b[0])) {
+  assert(Number.isFinite(end) && start>=previousEnd && end>start,'朗读片段时间无效或重叠');
+  previousEnd=end;
+}
 for (const s of C.sentences.values()) {
   assert.equal(s.chars.length,s.pinyin.length);
+  assert(window.lessonSentences[s.text],`缺少整句朗读：${s.text}`);
   for (const py of s.pinyin) {
+    assert(window.lessonReadings[py],`缺少单字朗读：${py}`);
     const clip = window.raceVoiceClips[py];
     assert(clip && clip[1] > clip[0],`缺少飞车拼读：${py}`);
     const snack=window.snakeVoiceClips[py];

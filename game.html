@@ -15,13 +15,13 @@
 <body>
   <audio id="meadow" src="meadow.mp3" loop preload="auto"></audio>
   <audio id="turbo" src="turbo.mp3" loop preload="auto"></audio>
+  <audio id="lessonVoice" src="lesson-voice.mp3" preload="auto"></audio>
   <audio id="raceVoice" src="race-voice.mp3" preload="metadata"></audio>
   <audio id="snakeVoice" src="snake-voice.mp3" preload="metadata"></audio>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="home" viewBox="0 0 24 24"><path d="M2 11 12 2l10 9h-3v10h-5v-7h-4v7H5V11Z"/></symbol>
     <symbol id="gear" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 1h6l.6 3 2 .9 2.8-1.2 3 5-2.6 2v2.6l2.6 2-3 5-2.8-1.2-2 .9-.6 3H9l-.6-3-2-.9-2.8 1.2-3-5 2.6-2v-2.6l-2.6-2 3-5 2.8 1.2 2-.9ZM8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0"/></symbol>
     <symbol id="volume" viewBox="0 0 24 24"><path d="M1 8h5l6-5v18l-6-5H1z"/><path d="M15 8q4 4 0 8m3-11q7 7 0 14" stroke="currentColor" stroke-width="2.4" fill="none"/></symbol>
-    <symbol id="eye" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M0 12Q12-6 24 12 12 30 0 12M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></symbol>
   </svg>
   <main>
     <section class="world" aria-label="我的世界">
@@ -59,10 +59,10 @@
         <div class="paper">
           <div class="tools">
             <h2><canvas data-sprite="scroll"></canvas><span id="mission">拼一拼</span><small id="filled"></small></h2>
-            <button id="listen" class="btn blue"><svg><use href="#volume"/></svg><span>再听一次</span></button>
+            <button id="listen" class="btn blue"><svg><use href="#volume"/></svg><span>读句子</span></button>
             <button id="power" class="btn purple"><canvas data-sprite="star"></canvas><span></span></button>
           </div>
-          <div id="slots" class="rack" aria-label="拼句子，点空格看提示"></div>
+          <div id="slots" class="rack" aria-label="拼句子，点拼音下面的格子听读音"></div>
         </div>
         <div class="shelf">
           <div id="tray" class="rack" aria-label="汉字方块托盘"></div>
@@ -81,7 +81,7 @@
       <label>方块音效<input id="sound" type="checkbox"></label>
       <label>中文朗读和胜利配音<input id="speech" type="checkbox"></label>
       <p id="voiceInfo"></p>
-      <p>拖动汉字到空格，或先点字、再点空格。点空格看字形，点阿芽找下一个字。拖回下方可以重拼。</p>
+      <p>点「读句子」听整句，点拼音下的格子听单字。拖动汉字到空格，或先点字、再点空格。点阿芽找下一个字。拖回下方可以重拼。</p>
       <div class="actions">
         <button class="btn" id="save">导出存档</button>
         <button class="btn" id="load">导入存档</button>
@@ -208,6 +208,7 @@
   <script src="home-art.js"></script>
   <script src="home.js"></script>
   <script src="rocket.js"></script>
+  <script src="lesson-voice.js"></script>
   <script src="race-voice.js"></script>
   <script src="star-race.js"></script>
   <script src="snake-voice.js"></script>
