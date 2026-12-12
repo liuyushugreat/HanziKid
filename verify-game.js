@@ -4,11 +4,21 @@ global.window = {};
 require('./data.js');
 require('./game-data-adapter.js');
 require('./game-core.js');
+require('./race-voice.js');
+require('./snake-voice.js');
+require('./snake.js');
+assert(window.snakeVoiceClips.oops[1]>window.snakeVoiceClips.oops[0]);
 const C = window.Craft;
 const roundTrip = state => C.restore(JSON.stringify(state));
 assert.equal(C.sentences.size, window.SENTENCE_GROUPS.flatMap(g => g.items).length);
 for (const s of C.sentences.values()) {
   assert.equal(s.chars.length,s.pinyin.length);
+  for (const py of s.pinyin) {
+    const clip = window.raceVoiceClips[py];
+    assert(clip && clip[1] > clip[0],`缺少飞车拼读：${py}`);
+    const snack=window.snakeVoiceClips[py];
+    assert(snack && snack[0]<snack[2] && snack[2]<snack[1],`缺少贪吃蛇拼读或台词：${py}`);
+  }
   assert.equal(s.punctuation[0]+s.chars.map((ch,i)=>ch+s.punctuation[i+1]).join(''),s.text);
 }
 
@@ -31,6 +41,97 @@ assert.throws(()=>C.restore('{'));
 assert.throws(()=>roundTrip({...state, version: 2}));
 assert.throws(()=>roundTrip({...state, inventory: []}));
 assert.throws(()=>roundTrip({...state, round:{...state.round,slots:chars.map(()=>0)}}));
+
+// 旧存档的字数不算句数，未拼完整句不能触发飞车。
+const first = roundTrip({...state,race:undefined});
+assert.deepEqual(first.race.fuel,[]);
+assert.equal(first.race.pending,false);
+assert.equal(C.finishRace(first),null);
+assert.throws(()=>roundTrip({...first,race:{fuel:[],letters:['木'],prize:null}}));
+assert.throws(()=>roundTrip({...first,race:{...first.race,pending:true}}));
+assert.deepEqual(state.race.fuel,[]);
+const racer = roundTrip(state);
+const history = [];
+assert.deepEqual(C.snakeMenu(racer),[]);
+assert.equal(C.finishSnake(racer),null);
+assert.throws(()=>roundTrip({...racer,snake:{...racer.snake,pending:true}}));
+for (let n=1;n<=20;n++) {
+  C.start(racer);
+  const sentence = C.target(racer);
+  history.push(sentence.chars);
+  while (C.active(racer)) {
+    assert.equal(racer.race.fuel.length,(n-1)%5);
+    assert.equal(racer.race.pending,false);
+    assert.equal(racer.snake.queue.length,(n-1)%10);
+    assert.equal(racer.snake.pending,false);
+    const slot = racer.round.slots.indexOf(null);
+    assert(C.move(racer,slot,slot));
+  }
+  assert.equal(racer.race.fuel.length,n%5);
+  assert.equal(racer.race.pending,n%10===5);
+  assert.equal(racer.snake.pending,n%10===0);
+  assert.equal(racer.snake.queue.length,n%10);
+  if (n===13) {
+    const migrated=roundTrip({...racer,snake:undefined});
+    assert.deepEqual(migrated.snake.queue,racer.completed.slice(10));
+    assert.deepEqual(migrated.snake.batch,racer.completed.slice(0,10));
+  }
+  if (n%10===0) {
+    assert.deepEqual(roundTrip(racer).snake.batch,racer.completed.slice(-10));
+    const old=roundTrip({...racer,snake:undefined,race:{...racer.race,pending:true}});
+    assert(old.snake.pending && !old.race.pending);
+    const menu=C.snakeMenu(racer);
+    assert.equal(new Set(menu.map(item=>item.char)).size,6);
+    for (const {char,pinyin} of menu) {
+      assert(racer.completed.slice(-10).some(id=>{
+        const s=C.sentences.get(id);
+        return s.chars.some((ch,i)=>ch===char && s.pinyin[i]===pinyin);
+      }));
+      for (const s of C.sentences.values()) s.chars.forEach((ch,i)=>{
+        if (ch!==char && menu.some(q=>q.char===ch)) assert.notEqual(s.pinyin[i],pinyin);
+      });
+    }
+    const before=[...racer.inventory];
+    const prize=C.finishSnake(racer);
+    assert([6,7,8].includes(prize));
+    assert.equal(racer.inventory[prize],before[prize]+1);
+    assert.equal(C.finishSnake(roundTrip(racer)),null);
+  }
+  if (n===3) {
+    const legacy = {fuel:['人','手','木','山'],letters:['元','宵','节','吃','汤'],pending:true,prize:null};
+    const migrated = roundTrip({...racer,race:legacy});
+    assert.deepEqual(migrated.race.fuel,racer.race.fuel);
+    assert.equal(migrated.race.pending,false);
+    assert.deepEqual(migrated.race.letters,legacy.letters);
+  }
+  if (n%5===0) {
+    assert.equal(racer.race.letters.length,5);
+    history.slice(-5).forEach((line,i)=>assert(line.includes(racer.race.letters[i])));
+    const learned = new Set(history.flat());
+    const questions = C.raceQuestions(roundTrip(racer));
+    questions.forEach(({char,pinyin,choices},i)=>{
+      const source = C.sentences.get(racer.completed[n-5+i]);
+      assert.equal(source.pinyin[source.chars.indexOf(char)],pinyin);
+      assert.equal(choices.length,3);
+      assert.equal(new Set(choices).size,3);
+      assert(choices.includes(char));
+      assert(choices.every(ch=>learned.has(ch)));
+      for (const s of C.sentences.values()) s.chars.forEach((ch,k)=>{
+        if (ch!==char && choices.includes(ch)) assert.notEqual(s.pinyin[k],pinyin);
+      });
+    });
+    const old = roundTrip({...racer,race:{...racer.race,pinyin:undefined}});
+    assert.equal(old.race.pinyin.length,5);
+    assert(old.race.pinyin.every(Boolean));
+    assert.equal(roundTrip(racer).race.pending,n%10===5);
+    const before = [...racer.inventory];
+    const prize = C.finishRace(racer);
+    assert.equal(racer.race.pending,false);
+    assert([3,4,5].includes(prize));
+    assert.equal(racer.inventory[prize],before[prize]+1);
+    assert.equal(C.finishRace(roundTrip(racer)),null);
+  }
+}
 
 let growth = 0, misses = 0;
 for (let i=1;i<=C.sentences.size;i++) {
@@ -70,6 +171,14 @@ assert.equal(roundTrip(state).land[7],block);
 assert(C.build(state,7,null));
 assert.deepEqual(state.inventory,before);
 state.round.order.forEach(id=>C.move(state,id,id));
+const revision=[state.round.sentence];
+while(revision.length<10) {
+  C.start(state);
+  revision.push(state.round.sentence);
+  state.round.order.forEach(id=>C.move(state,id,id));
+}
+assert.deepEqual(roundTrip(state).snake.batch,revision);
+assert(state.snake.pending && !state.race.pending);
 assert.equal(state.completed.length,C.sentences.size);
 assert.deepEqual(state.claimed,[5,10,20,30]);
-console.log(`通过：${state.completed.length} 句，${growth} 个字，拼装、成长、保底、能力、建造及存档。`);
+console.log(`通过：${state.completed.length} 句，${growth} 个字，拼装、成长、保底、能力、建造、飞车、贪吃蛇、复习和存档。`);

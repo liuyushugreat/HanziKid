@@ -1,0 +1,139 @@
+body:has(#race[open]) { overflow:hidden }
+#race {
+  width:100%; height:100%; max-width:none; max-height:none; margin:0; padding:0;
+  background:#131248; color:#fff; border:0; border-radius:0; overflow:hidden;
+  font-size:clamp(16px,2.4vmin,24px); touch-action:none;
+}
+#race::backdrop { background:#12153d }
+#orbit { position:absolute; inset:0; width:100%; height:100%; pointer-events:auto; cursor:pointer; image-rendering:auto }
+#raceChoices { position:absolute; inset:0; pointer-events:none }
+#raceChoices button { position:absolute; top:0; left:0; pointer-events:auto; border-radius:50% }
+#raceChoices button:focus-visible { outline:4px solid white }
+#raceChoices .miss:before,#raceChoices .miss:after {
+  content:""; position:absolute; top:43%; left:2%; width:96%; height:14%;
+  background:#f21b32; border-radius:12px; transform:rotate(45deg);
+  box-shadow:0 0 0 4px white,0 5px 12px #31144099;
+}
+#raceChoices .miss:after { transform:rotate(-45deg) }
+#raceChoices .hit:after {
+  content:"✓"; position:absolute; top:0; right:0; display:grid; place-items:center;
+  width:1.5em; height:1.5em; background:#74ff93; color:#143c3b; border:3px solid white;
+  border-radius:50%; font-size:clamp(16px,3.8vmin,42px); box-shadow:0 4px #226852;
+}
+#raceFeedback {
+  position:absolute; top:16%; left:50%; transform:translateX(-50%);
+  padding:.34em .9em; color:#083b3b; background:#adffb2; border:3px solid white;
+  box-shadow:0 5px #224f5e; font-size:clamp(18px,3.45vmin,38px); white-space:nowrap;
+  border-radius:14px; pointer-events:none
+}
+#race:not([data-mode=drive]) :is(#raceChoices,#raceFeedback) { display:none }
+#race .btn { margin:0; font-size:inherit; min-height:42px }
+#race .btn:focus-visible { outline-color:#ffe947 }
+#raceMusic[aria-pressed=true] .mute { display:none }
+#raceMusic[aria-pressed=false] .mute { stroke:#b73420 }
+.flight-bar,#cargo,.flight-bar>div,#raceButtons,#flightControls {
+  display:flex; justify-content:center; align-items:center; gap:.6em
+}
+.flight-bar {
+  position:absolute; inset:clamp(10px,2.5vh,28px) 3% auto;
+  justify-content:space-between; pointer-events:none
+}
+.flight-bar button { pointer-events:auto }
+#race #leaveRace { padding:0 .8em 0 .4em; background:#fff5c3; color:#40286b }
+#leaveRace canvas { width:2em; height:2em }
+#cargo {
+  position:absolute; left:50%; top:clamp(10px,2.5vh,28px); transform:translateX(-50%);
+  gap:.35em; pointer-events:none
+}
+#cargo button {
+  display:grid; place-items:center; width:1.6em; height:1.6em; font-size:1.42em;
+  color:#d2ebff; border-radius:20%; background:#141d58ca; border:2px solid #88a9ff;
+  box-shadow:0 3px #080e39; transition:background .2s,transform .25s
+}
+#race[data-mode=ready] #orbit { cursor:grab }
+#race[data-mode=ready] #orbit:active { cursor:grabbing }
+#race[data-mode=ready] #flightTitle { top:4% }
+#race[data-mode=ready] #raceTitle { font-size:clamp(32px,7vmin,78px) }
+#race[data-mode=ready] #raceMessage { margin-top:1em }
+#race[data-mode=ready] #cargo {
+  top:79%; transform:translate(-50%,-50%); gap:clamp(7px,1.5vmin,16px); pointer-events:auto;
+}
+#race[data-mode=ready] #cargo button {
+  --edge:clamp(46px,min(14vw,9vh),90px);
+  position:relative; width:var(--edge); height:var(--edge);
+  font-size:calc(var(--edge)*.62); font-weight:900; color:#261953;
+  border:3px solid #231952; background:var(--paint); border-radius:17%;
+  box-shadow:inset 0 4px #ffffff88,inset 0 -5px #42176244,0 4px #16113d,0 0 16px #ffffff30
+}
+#race[data-mode=ready] #cargo button[aria-pressed=true] {
+  transform:translateY(4px) scale(.91); color:#bbe5ff; background:#171852;
+  box-shadow:0 0 0 2px var(--paint);
+}
+#race[data-mode=ready] #cargo button[aria-pressed=true]:after {
+  content:"✓"; position:absolute; top:-.55em; right:-.55em;
+  width:1.5em; height:1.5em; line-height:1.5; background:#8dff9e; color:#185556;
+  font-size:.5em; border-radius:50%
+}
+#race[data-mode=ready] #raceButtons { bottom:3%; font-size:clamp(16px,2.85vh,26px) }
+#race[data-mode=ready] #takeOff { min-width:8.5em }
+#race[data-mode=launch] :is(#flightTitle,#raceButtons,#cargo) { display:none }
+#cargo .charged { color:#3c2053; background:#ffde4a; border-color:#fff6c4; box-shadow:0 3px #ea8530,0 0 18px #ffcf4a }
+#cargo .target { transform:translateY(6px); border-color:#64fff1; box-shadow:0 0 12px #2bfffe }
+#flightTitle {
+  position:absolute; top:15%; inset-inline:0; pointer-events:none; text-shadow:0 3px #2b157b;
+}
+#raceTitle {
+  display:block; font-size:clamp(36px,8vmin,94px); line-height:1.15; letter-spacing:.09em;
+  color:#fff271; font-style:italic; font-weight:1000; paint-order:stroke fill;
+  -webkit-text-stroke:.13em #2b157b; text-shadow:0 .09em #ed7053,0 .16em #27145e,0 0 .5em #eb63ff;
+}
+#raceMessage,#driveTip {
+  display:inline-block; padding:.36em 1em; border-radius:30px; color:white;
+  background:#18154edb; border:2px solid #a68dff; margin:1.3em auto 0; font-size:1em
+}
+#driveTip { margin:0; border-color:#69f7ff; pointer-events:auto; font-size:1.15em; min-height:44px }
+#flightControls,#raceButtons {
+  position:absolute; inset:auto 4% max(4%,env(safe-area-inset-bottom)); gap:1em;
+}
+#raceButtons { font-size:1.25em }
+#flightControls { justify-content:space-between; pointer-events:none }
+#race #flightControls .btn { pointer-events:auto; font-size:1.28em; min-width:clamp(65px,12vw,160px) }
+#race[data-mode=drive] #flightTitle,#race[data-mode=drive] #raceButtons,
+#race:not([data-mode=drive]) #flightControls { display:none }
+@media (max-width:650px) {
+  #raceFeedback { top:max(115px,17%) }
+  .flight-bar { inset-inline:12px }
+  #cargo { top:calc(2.5vh + 56px); white-space:nowrap }
+  #cargo button { font-size:19px }
+  #flightTitle { top:max(119px,17%) }
+  #driveTip { font-size:.9em; padding:.45em .7em }
+  #race #flightControls button { padding-inline:.6em }
+  #raceButtons { font-size:1em }
+  #raceMessage { font-size:14px }
+  #race[data-mode=ready] #flightTitle { top:clamp(62px,9vh,95px) }
+  #race[data-mode=ready] #raceMessage { margin-top:.8em; font-size:14px }
+}
+@media(max-height:540px) {
+  #raceFeedback { top:17%; padding:.15em .7em; font-size:16px }
+  .flight-bar { top:6px; font-size:14px }
+  #cargo { top:9px }
+  #cargo button { font-size:17px }
+  #flightTitle { top:17% }
+  #raceTitle { font-size:8vh }
+  #raceMessage { margin:.8em auto 0; padding:.25em .65em; font-size:13px }
+  #flightControls,#raceButtons { bottom:3%; font-size:14px }
+  #race #flightControls button { height:44px }
+  #race[data-mode=ready] #flightTitle { top:3% }
+  #race[data-mode=ready] #raceTitle { font-size:7vh }
+  #race[data-mode=ready] #raceMessage { margin-top:.65em; font-size:12px }
+  #race[data-mode=ready] #cargo { top:76%; left:34% }
+  #race[data-mode=ready] #raceButtons { bottom:24%; left:72%; right:auto; transform:translateY(50%) }
+  #race[data-mode=ready] #takeOff { min-width:0 }
+}
+@media(max-width:480px) and (max-height:540px) {
+  #race:not([data-mode=ready]) #cargo { display:none }
+  #race[data-mode=ready] #flightTitle { top:12% }
+  #race[data-mode=ready] #raceTitle { display:none }
+  #race[data-mode=ready] #cargo { top:76%; left:50% }
+  #race[data-mode=ready] #raceButtons { bottom:3%; left:0; right:0; transform:none }
+}

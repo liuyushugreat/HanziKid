@@ -54,38 +54,53 @@
   document.querySelectorAll('[data-sprite]').forEach(c => art.sprite(c, c.dataset.sprite));
 
   // 背景音乐与方块音效、朗读各自独立。页面只维护一个循环播放器。
-  const music = $('meadow');
+  const race = $('race'), snake = $('snake');
+  const pendingGame = () => state.snake.pending || state.race.pending;
+  let music = $('meadow');
+  const raceMusic = $('raceMusic'), snakeMusic = $('snakeMusic');
   const musicButton = $('music');
+  raceMusic.append(musicButton.firstElementChild.cloneNode(true));
+  snakeMusic.append(musicButton.firstElementChild.cloneNode(true));
   const cheers = ['耶！你真棒！', '太厉害啦！', '哇！胜利啦！'];
   let cheer = null;
   function duckMusic(quiet) {
-    music.volume = quiet ? .055 : .23;
+    music.volume = quiet ? .055 : race.open ? .32 : .23;
   }
   function syncMusic() {
-    musicButton.setAttribute('aria-pressed',String(state.music));
-    musicButton.title = state.music ? '关闭背景音乐' : '打开背景音乐';
-    if (!state.music || document.hidden || (panel.open && !$('options').hidden)) {
+    const track = race.open ? $('turbo') : $('meadow');
+    if (music !== track) {
+      music.pause();
+      music = track;
+      duckMusic(false);
+    }
+    for (const btn of [musicButton,raceMusic,snakeMusic]) {
+      btn.setAttribute('aria-pressed',String(state.music));
+      btn.title = state.music ? '关闭背景音乐' : '打开背景音乐';
+    }
+    if (!state.music || document.hidden || race.dataset.mode==='paused' || snake.dataset.mode==='paused' || (panel.open && !$('options').hidden)) {
       music.pause();
     } else if (music.paused) {
+      const btn = race.open ? raceMusic : snake.open ? snakeMusic : musicButton;
       music.play().catch(error => {
-        if (error.name === 'NotAllowedError') musicButton.title = '点一下游戏画面开始播放音乐';
-        if (error.name === 'NotSupportedError') musicButton.title = '无法播放背景音乐，请检查 meadow.mp3';
+        if (error.name === 'NotAllowedError') btn.title = '点一下游戏画面开始播放音乐';
+        if (error.name === 'NotSupportedError') btn.title = '无法播放背景音乐';
       });
     }
   }
-  musicButton.onclick = () => {
+  snakeMusic.onclick = raceMusic.onclick = musicButton.onclick = () => {
     state.music = !state.music;
     save();
     syncMusic();
   };
   // 浏览器可能禁止有声自动播放；在首次有效操作时再试，触屏在抬手时才获得许可。
   function unlockMusic(event) {
-    if (music.paused && state.music && !musicButton.contains(event.target)) syncMusic();
+    if (music.paused && state.music && !event.target.closest('#music,#raceMusic,#snakeMusic')) syncMusic();
   }
   document.addEventListener('pointerup',unlockMusic,true);
   document.addEventListener('keydown',unlockMusic,true);
   document.addEventListener('visibilitychange',() => {
     if (document.hidden) stopSpeech();
+    else if (pendingGame()) scheduleBonus();
     syncMusic();
   });
   window.addEventListener('pageshow',syncMusic);
@@ -179,6 +194,57 @@
     clip.onerror = () => finish(true);
     clip.play().catch(() => finish(true));
   }
+  // 同一文件中的短配音按带调音节索引，避免让浏览器直接朗读拉丁字母。
+  let voiceCheck, activeClip;
+  function stopClip() {
+    clearInterval(voiceCheck);
+    if (activeClip) {
+      activeClip.pause();
+      activeClip.onloadedmetadata = activeClip.onerror = null;
+      activeClip = null;
+    }
+    duckMusic(false);
+  }
+  function readAnswer({char,pinyin}, done) {
+    playClip($('raceVoice'),window.raceVoiceClips?.[pinyin],`答对了！这是${char}字。`,done);
+  }
+  function playClip(player,clip,text,done,phrase) {
+    stopClip();
+    if (!state.speech || !clip || player.error) {
+      phrase?.();
+      if (state.speech) speak(text);
+      done();
+      return;
+    }
+    activeClip=player;
+    const [from,to,phraseStart] = clip;
+    const deadline = performance.now()+7000;
+    const finish = (failed=false) => {
+      if (player.onerror !== fail) return;
+      stopClip();
+      phrase?.();
+      if (failed) speak(text);
+      done();
+    };
+    const fail = () => finish(true);
+    player.onerror = fail;
+    duckMusic(true);
+    const play = () => {
+      player.currentTime = from;
+      player.play().catch(fail);
+    };
+    voiceCheck = setInterval(()=>{
+      if (performance.now()>deadline) return fail();
+      if (player.seeking || !player.readyState) return;
+      if (phrase && player.currentTime>=phraseStart) {
+        phrase();
+        phrase=null;
+      }
+      if (player.currentTime>=to) finish();
+    },30);
+    if (player.readyState) play();
+    else player.onloadedmetadata = play;
+  }
   function speechUI() {
     $('listen').hidden = !playing() && !canSpeak();
     $('listen').querySelector('use').setAttribute('href', canSpeak() ? '#volume' : '#eye');
@@ -190,13 +256,13 @@
     const list = synth?.getVoices().filter(v => v.localService && /^zh(?:[-_]|$)/i.test(v.lang)) || [];
     voice = list.find(v => /^zh[-_]CN/i.test(v.lang)) || list[0] || null;
     speechUI();
-    if (!old && voice && playing() && !panel.open) speak(target().text);
+    if (!old && voice && playing() && !panel.open && !race.open && !snake.open) speak(target().text);
   }
   $('listen').onclick = () => {
     if (canSpeak()) speak(target().text);
     else bubble(target().text, 10000);
   };
-  window.addEventListener('pagehide',() => { stopSpeech(); music.pause(); });
+  window.addEventListener('pagehide',() => { stopSpeech(); stopClip(); music.pause(); });
 
   // 缓存低分辨率字形。不能使用画布时保留可读的浏览器文本。
   const glyphs = new Map();
@@ -234,7 +300,7 @@
     const capacity = Math.max(1,Math.floor((width+gap)/(min+gap)));
     const rows = Math.ceil(n / capacity), cols = Math.ceil(n / rows);
     document.body.classList.toggle('multi',playing() && rows>1);
-    const heightLimit = innerHeight * (rows === 1 ? .126 : .17/rows);
+    const heightLimit = innerHeight * (rows === 1 ? .126 : .156/rows);
     const tile = Math.min(114, Math.max(min,heightLimit), (width+gap)/cols-gap);
     root.style.setProperty('--cols',cols);
     root.style.setProperty('--tile',`${Math.floor(tile)}px`);
@@ -259,6 +325,16 @@
     $('sun').textContent = state.sunlight;
     $('sunBox').title = `阳光：再拼对 ${rules.sunlightThreshold-state.growth} 个字获得一个阳光`;
     $('growth').textContent = `${state.growth}/${rules.sunlightThreshold}`;
+    const progress = state.race.pending ? rules.raceSize : state.race.fuel.length;
+    const left = rules.raceSize-progress;
+    $('fuel').textContent = `${progress}/${rules.raceSize}句`;
+    const fed=state.snake.pending ? rules.snakeSize : state.snake.queue.length;
+    $('snakeFuel').textContent=`${fed}/${rules.snakeSize}句`;
+    $('snakeGate').title=state.snake.batch.length ? '用上组十句话喂小蛇' : `再拼 ${rules.snakeSize-fed} 句话解锁贪吃蛇`;
+    $('next').textContent = state.snake.pending ? '去喂小蛇 ▶' : state.race.pending ? '去搭火箭 ▶' : '下一句 ▶';
+    $('raceGate').title = left ? `再拼 ${left} 句话开启新赛道` : '五句话拼好啦，去搭火箭吧！';
+    $('raceFromBuild').textContent = state.race.letters.length ? '星轨飞车 ▶' : `再拼 ${left} 句话开启星轨飞车`;
+    $('raceFromBuild').disabled = !state.race.letters.length;
     const power = state.power;
     $('power').disabled = !playing() || !power;
     $('power').querySelector('span').textContent = power ? `${power.name} ×${power.charges}` : '待解锁';
@@ -368,6 +444,10 @@
           cell.setAttribute('aria-label',`第${i+1}格，点一下看提示`);
           if (i === nextSlot()) cell.classList.add('first');
         }
+        const py = target().pinyin[i];
+        cell.dataset.py = py;
+        cell.classList.toggle('long-py',py.length >= 5);
+        cell.setAttribute('aria-label',`${py}，${cell.getAttribute('aria-label')}`);
         cell.dataset.slot = i;
         $('slots').append(cell);
       });
@@ -383,12 +463,17 @@
     layout();
   }
   function begin() {
+    clearTimeout(bonusTimer);
     stopSpeech();
     syncMusic();
     document.querySelectorAll('.firework').forEach(dot=>dot.remove());
     save();
     render();
     world();
+    if (pendingGame()) {
+      scheduleBonus();
+      return;
+    }
     if (playing()) {
       speak(target().text);
       if (!state.completed.length && !state.round.credited.some(Boolean)) {
@@ -399,6 +484,7 @@
   }
   function move(id, slot) {
     const sun = state.sunlight;
+    if (pendingGame()) return;
     if (!C.move(state,id,slot)) {
       select(null);
       if (slot !== null && target().chars[id] !== target().chars[slot]) hop('wiggle');
@@ -427,9 +513,11 @@
         sparks($('sunBox'));
       } else sound([440+slot*24,660+slot*36]);
     }
+    if (pendingGame()) scheduleBonus();
   }
   $('next').onclick = () => {
     if (playing()) return;
+    if (pendingGame()) return enterBonus();
     C.start(state);
     begin();
   };
@@ -507,14 +595,25 @@
   function hint(slot, kind) {
     if (!playing() || state.round.slots[slot] !== null) return;
     clearTimeout(hintTimer);
+    document.querySelectorAll('.spell').forEach(c => c.classList.remove('spell'));
     document.querySelectorAll('.cell.hint,.cell.guide').forEach(c => {
       c.classList.remove('hint','guide','spell');
       c.textContent = '';
     });
     const node = $('slots').children[slot];
+    if (kind==='spell') {
+      const block = $('tray').querySelector(`[data-id="${findPiece(slot)}"]`);
+      node.classList.add('spell');
+      block.classList.add('spell');
+      speak(target().chars[slot]);
+      hintTimer = setTimeout(() => {
+        node.classList.remove('spell');
+        block.classList.remove('spell');
+      },3200);
+      return;
+    }
     node.classList.add(kind==='guide'?'guide':'hint');
-    node.classList.toggle('spell',kind==='spell');
-    node.textContent = kind==='spell' ? target().pinyin[slot] : target().chars[slot];
+    node.textContent = target().chars[slot];
     if (kind==='hint') speak(target().chars[slot]);
     hintTimer = setTimeout(() => {
       node.classList.remove('hint','guide','spell');
@@ -534,6 +633,7 @@
     sparks($('tray').querySelector(`[data-id="${findPiece(slot)}"]`));
   };
   $('power').onclick = () => {
+    if (pendingGame()) return;
     const power = C.usePower(state);
     if (!power) return;
     save();
@@ -569,7 +669,82 @@
   };
 
   // 暂停、世界地图、方块背包与建造
+  let bonusTimer;
+  function enterBonus() {
+    if (state.snake.pending) enterSnake();
+    else enterRace();
+  }
+  function scheduleBonus() {
+    clearTimeout(bonusTimer);
+    const deadline = performance.now()+10000;
+    // 等胜利配音和整句朗读结束后再进入本轮小游戏。
+    function launch() {
+      if (!pendingGame() || panel.open || race.open || snake.open || document.hidden) return;
+      if ((cheer || synth?.speaking) && performance.now()<deadline) {
+        bonusTimer=setTimeout(launch,200);
+        return;
+      }
+      enterBonus();
+    }
+    bonusTimer=setTimeout(launch,1800);
+  }
+  function silence() { stopClip(); stopSpeech(); }
+  function leaveBonus(build) {
+    syncMusic();
+    if (build) $('build').click();
+    else if (playing()) {
+      bubble('回来啦！继续拼字吧！',2000);
+      speak(target().text);
+    }
+  }
+  const flight = window.createStarRace({
+    sound, syncMusic, readAnswer, silence, exit:leaveBonus,
+    questions: () => C.raceQuestions(state),
+    finish() {
+      const prize = C.finishRace(state);
+      save();
+      return prize === null ? '彩虹桥搭好了！' : `获得${rules.blocks[prize]}，已放进背包！`;
+    }
+  });
+  const orchard = window.createSnake({
+    sound, syncMusic, silence, exit:leaveBonus,
+    menu:()=>C.snakeMenu(state),
+    say(key,text,phrase,done) {
+      playClip($('snakeVoice'),window.snakeVoiceClips?.[key],text,done,phrase);
+    },
+    finish() {
+      const prize=C.finishSnake(state);
+      save();
+      return prize===null?'这一组字都吃对啦！':`获得${rules.blocks[prize]}，已放进背包！`;
+    }
+  });
+  function enterSnake() {
+    if (!state.snake.batch.length) return bubble($('snakeGate').title,3000);
+    enterGame(orchard);
+  }
+  $('snakeGate').onclick=enterSnake;
+  function enterRace() {
+    if (!state.race.letters.length) {
+      bubble($('raceGate').title,3000);
+      return;
+    }
+    enterGame(flight);
+  }
+  function enterGame(game) {
+    clearTimeout(bonusTimer);
+    clearDrag();
+    select(null);
+    stopSpeech();
+    if (panel.open) panel.close();
+    game.open();
+    state.race.pending=false;
+    state.snake.pending=false;
+    stats();
+    save();
+  }
+  $('raceGate').onclick = $('raceFromBuild').onclick = enterRace;
   function show(section,title) {
+    clearTimeout(bonusTimer);
     clearDrag();
     stopSpeech();
     for (const node of panel.querySelectorAll('section')) node.hidden = node.id !== section;
@@ -579,7 +754,11 @@
     panel.scrollTop = 0;
   }
   $('close').onclick = $('resume').onclick = $('finish').onclick = () => panel.close();
-  panel.onclose = () => { world(); syncMusic(); };
+  panel.onclose = () => {
+    world();
+    syncMusic();
+    if (pendingGame()) scheduleBonus();
+  };
   $('map').onclick = () => {
     $('stages').replaceChildren();
     rules.stages.forEach((s,i) => {

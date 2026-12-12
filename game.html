@@ -7,9 +7,14 @@
   <title>汉字方块世界 · HanziCraft</title>
   <link rel="icon" href="grass.svg">
   <link rel="stylesheet" href="game.css">
+  <link rel="stylesheet" href="star-race.css">
+  <link rel="stylesheet" href="snake.css">
 </head>
 <body>
   <audio id="meadow" src="meadow.mp3" loop preload="auto"></audio>
+  <audio id="turbo" src="turbo.mp3" loop preload="auto"></audio>
+  <audio id="raceVoice" src="race-voice.mp3" preload="metadata"></audio>
+  <audio id="snakeVoice" src="snake-voice.mp3" preload="metadata"></audio>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="home" viewBox="0 0 24 24"><path d="M2 11 12 2l10 9h-3v10h-5v-7h-4v7H5V11Z"/></symbol>
     <symbol id="gear" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 1h6l.6 3 2 .9 2.8-1.2 3 5-2.6 2v2.6l2.6 2-3 5-2.8-1.2-2 .9-.6 3H9l-.6-3-2-.9-2.8 1.2-3-5 2.6-2v-2.6l-2.6-2 3-5 2.8 1.2 2-.9ZM8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0"/></symbol>
@@ -33,6 +38,7 @@
         </button>
         <button class="btn square" id="settings" aria-label="设置和暂停"><svg><use href="#gear"/></svg></button>
       </header>
+      <button id="snakeGate" class="btn gold">贪吃蛇 <span id="snakeFuel"></span></button>
       <button id="map" class="sign">
         <span><canvas data-sprite="flag"></canvas><strong id="place"></strong></span>
         <span class="progress"><span class="track"><i id="stageFill"></i></span><b id="count"></b></span>
@@ -41,7 +47,10 @@
       <button class="hero" id="hero" aria-label="小恐龙阿芽，点我找下一个字"><canvas data-sprite="hero"></canvas></button>
       <button id="pet" hidden><canvas></canvas></button>
       <button id="bubble" aria-live="polite"></button>
-      <button class="btn green" id="build"><canvas data-sprite="hammer"></canvas>建造</button>
+      <div class="world-actions">
+        <button class="btn purple" id="raceGate"><canvas data-sprite="star"></canvas>飞车 <span id="fuel"></span></button>
+        <button class="btn green" id="build"><canvas data-sprite="hammer"></canvas>建造</button>
+      </div>
     </section>
     <section class="bench" aria-label="句子拼装">
       <div class="frame">
@@ -88,16 +97,75 @@
     </section>
     <section id="journey" hidden><div id="stages"></div></section>
     <section id="builder" hidden>
+      <button class="btn purple" id="raceFromBuild"></button>
       <p id="buildTip"></p>
       <div id="land"></div>
       <div id="palette" class="inventory"></div>
       <button class="btn green" id="finish">搭好了！</button>
     </section>
   </dialog>
+  <dialog id="race" aria-label="星轨飞车">
+    <canvas id="orbit" aria-label="看车尾拼音，在赛道上选出对应的汉字"></canvas>
+    <div id="raceChoices" aria-label="赛道汉字"></div>
+    <div id="raceFeedback" role="status" hidden></div>
+    <div class="flight-bar">
+      <button class="btn" id="leaveRace"><canvas data-sprite="hero"></canvas>回去拼字</button>
+      <div>
+        <button class="btn square" id="raceMusic" aria-label="背景音乐"></button>
+        <button class="btn square" id="racePause" aria-label="暂停">Ⅱ</button>
+      </div>
+    </div>
+    <div id="flightTitle">
+      <strong id="raceTitle">星轨飞车</strong>
+      <p id="raceMessage" aria-live="polite"></p>
+    </div>
+    <div id="cargo" aria-label="汉字能量槽"></div>
+    <div id="flightControls">
+      <button class="btn blue" id="steerLeft" aria-label="向左换道">◀</button>
+      <button id="driveTip" aria-live="polite" title="选中当前车道的汉字"></button>
+      <button class="btn blue" id="steerRight" aria-label="向右换道">▶</button>
+    </div>
+    <div id="raceButtons">
+      <button class="btn green" id="takeOff">出发！ ▶</button>
+      <button class="btn gold" id="raceBuild" hidden>去建造</button>
+    </div>
+  </dialog>
+  <dialog id="snake" aria-label="果冻贪吃蛇">
+    <canvas id="snakeIsland" aria-label="看蛇头的拼音，带小蛇去吃对应的汉字"></canvas>
+    <div id="snakeFoods" aria-label="岛上的汉字"></div>
+    <div class="snake-bar">
+      <button id="leaveSnake" class="btn"><canvas data-sprite="hero"></canvas>回去拼字</button>
+      <strong>果冻<span>贪吃蛇</span></strong>
+      <div>
+        <button class="btn square" id="snakeMusic" aria-label="背景音乐"></button>
+        <button class="btn square" id="snakePause" aria-label="暂停">Ⅱ</button>
+      </div>
+    </div>
+    <div id="snakeTalk" role="status"></div>
+    <div class="snake-pad">
+      <span id="snakeScore"><canvas data-sprite="star"></canvas><b></b></span>
+      <div>
+        <button class="btn blue" data-step="left" aria-label="向左">◀</button>
+        <button class="btn blue" data-step="up" aria-label="向上">▲</button>
+        <button class="btn blue" data-step="down" aria-label="向下">▼</button>
+        <button class="btn blue" data-step="right" aria-label="向右">▶</button>
+      </div>
+    </div>
+    <section id="snakeCard" hidden>
+      <h2></h2>
+      <p></p>
+      <button class="btn green" id="snakePlay"></button>
+    </section>
+  </dialog>
   <script src="data.js"></script>
   <script src="game-data-adapter.js"></script>
   <script src="game-core.js"></script>
   <script src="game-art.js"></script>
+  <script src="rocket.js"></script>
+  <script src="race-voice.js"></script>
+  <script src="star-race.js"></script>
+  <script src="snake-voice.js"></script>
+  <script src="snake.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

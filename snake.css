@@ -1,0 +1,82 @@
+#snakeGate {
+  position:absolute; left:6%; bottom:calc(14% + 4.88em); z-index:1;
+  font-size:clamp(15px,1.44vw,25px); padding:0 .67em
+}
+#snakeFuel { font-size:.83em }
+body:has(#snake[open]) { overflow:hidden }
+#snake {
+  position:fixed; inset:0; margin:0; padding:0; border:none; border-radius:0;
+  width:100%; height:100%; max-width:none; max-height:none; overflow:hidden;
+  background:#60deef; color:#173958; font-size:clamp(16px,2.45vmin,26px);
+  touch-action:none; overscroll-behavior:contain
+}
+#snake::backdrop { background:#126b86 }
+#snakeIsland,#snakeFoods { position:absolute; inset:0; width:100%; height:100% }
+#snakeIsland { pointer-events:auto; image-rendering:auto }
+#snakeFoods { pointer-events:none }
+#snakeFoods button { position:absolute; border-radius:15%; pointer-events:auto }
+#snakeFoods button:focus-visible { outline:4px solid #ffe947 }
+#snake .btn { margin:0; font-size:inherit; min-height:42px }
+.snake-bar,.snake-bar>div,.snake-pad,.snake-pad>div,#snakeScore {
+  display:flex; align-items:center; justify-content:center; gap:.6em
+}
+.snake-bar,.snake-pad {
+  position:absolute; inset:max(12px,2.3vh) 3% auto; justify-content:space-between; pointer-events:none
+}
+.snake-bar button,.snake-pad button { pointer-events:auto }
+.snake-bar strong {
+  position:absolute; left:50%; transform:translateX(-50%); color:#fff5bb; letter-spacing:.055em;
+  white-space:nowrap; font-size:clamp(27px,5.1vmin,65px); font-weight:1000;
+  -webkit-text-stroke:.16em #153d52; paint-order:stroke fill; text-shadow:0 .14em #153d52,0 .22em #176d8f55
+}
+.snake-bar strong span { color:#ddff66 }
+#leaveSnake { padding:0 .8em 0 .42em }
+#leaveSnake canvas { width:2em; height:2em }
+#snakeMusic[aria-pressed=true] .mute { display:none }
+#snakeMusic[aria-pressed=false] .mute { stroke:#bd1b13 }
+#snakeTalk {
+  position:absolute; left:50%; top:max(74px,11.2%); transform:translateX(-50%);
+  white-space:nowrap; font-size:1.05em; font-weight:900; padding:.32em 1.1em .42em;
+  border:3px solid #1d5463; border-radius:30px; box-shadow:0 4px #15586d40;
+  background:#fffde8; pointer-events:none
+}
+#snakeTalk b { color:#ad400f; font:bold 1.12em Arial,sans-serif }
+#snakeTalk.yum { background:#daff98 }
+#snakeTalk.oops { background:#ffdfaf }
+.snake-pad { inset:auto 0 max(12px,3.2%) 0; justify-content:center; gap:1.25em }
+#snakeScore {
+  padding:.32em .84em .32em .5em; background:#225273; border:3px solid #a0f5ff;
+  color:white; border-radius:30px; font:bold 1.1em Verdana,sans-serif; box-shadow:0 3px #166c93
+}
+#snakeScore canvas { width:1.5em; height:1.5em }
+#snake .snake-pad .btn { width:clamp(52px,9vmin,98px); height:clamp(46px,7.7vmin,83px); padding:0; font-size:1.18em }
+#snakeCard {
+  width:min(440px,90%); position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  padding:1.3em .8em; border:4px solid #663921; border-radius:18px;
+  box-shadow:inset 0 0 0 6px #ffbb58,0 6px #663921,0 0 0 120vmax #10395555;
+  background:#fff1c4; z-index:1
+}
+#snakeCard p { margin:1em 0 }
+#snakeCard .btn { margin:auto }
+#snake .snake-bar { z-index:2 }
+@media(max-width:880px) {
+  #snakeGate { left:3%; bottom:calc(16% + 5em); font-size:14px }
+}
+@media(max-width:680px) {
+  #snakeGate { left:2%; bottom:calc(18% + 4.7em); font-size:13px; min-height:38px; padding:0 .42em }
+  .snake-bar strong { font-size:24px }
+  .snake-pad,.snake-pad>div { gap:7px }
+  #snakeScore { padding:.37em .62em; font-size:.95em; gap:4px }
+}
+@media(max-width:520px) {
+  .snake-bar strong { top:57px; font-size:30px }
+  #snakeTalk { top:123px; font-size:15px }
+  #snake .snake-pad .btn { width:clamp(44px,15vw,62px) }
+}
+@media(max-height:560px) {
+  .snake-bar { top:5px; font-size:14px }
+  .snake-bar strong { display:none }
+  #snakeTalk { top:7px; font-size:14px; padding:.33em .7em }
+  .snake-pad { bottom:7px }
+  #snake .snake-pad .btn { height:42px }
+}

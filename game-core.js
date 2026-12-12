@@ -14,7 +14,7 @@ window.Craft = (() => {
     ],
     powers: ['磁力吸附', '回声之耳', '影子提示', '拼音之光', '伙伴帮助'],
     blocks: ['草地砖', '木头砖', '石头砖', '星星砖', '彩虹砖', '月光砖', '钻石砖', '太阳砖', '神秘晶石'],
-    columns: 9, rows: 5, dragonSunlight: 10
+    columns: 9, rows: 5, dragonSunlight: 10, raceSize: 5, snakeSize: 10
   };
   const pick = items => items[Math.floor(Math.random() * items.length)];
   const stage = state => rules.stages.filter(x => x.min <= state.completed.length).length - 1;
@@ -51,12 +51,98 @@ window.Craft = (() => {
     };
   }
 
+  const newRace = () => ({
+    unit: 'sentence', fuel: [], fuelPinyin: [], letters: [], pinyin: [], prize: null, pending: false
+  });
+  function collectSentence(race, {chars,pinyin}) {
+    // 每个完整句子贡献一个字，尽量让五个舱位用上不同的字。
+    const i = Math.max(0,chars.findIndex(ch => !race.fuel.includes(ch)));
+    race.fuel.push(chars[i]);
+    race.fuelPinyin.push(pinyin[i]);
+    if (race.fuel.length === rules.raceSize) {
+      race.letters = race.fuel;
+      race.pinyin = race.fuelPinyin;
+      race.fuel = [];
+      race.fuelPinyin = [];
+      race.pending = true;
+      race.prize = null;
+    }
+  }
+  // 干扰字只能选已学过的字。按字库里所有读音排除同音字、多音字的歧义。
+  const readings = new Map();
+  for (const s of sentences.values()) s.chars.forEach((ch,i)=>{
+    if (!readings.has(ch)) readings.set(ch,new Set());
+    readings.get(ch).add(s.pinyin[i]);
+  });
+  function raceQuestions(state) {
+    const learned = new Set(state.race.letters);
+    for (const id of state.completed) {
+      sentences.get(id)?.chars.forEach(ch=>learned.add(ch));
+    }
+    return state.race.letters.map((char,i)=>{
+      const pinyin=state.race.pinyin[i];
+      const pool=[...learned].filter(ch=>ch!==char && !readings.get(ch)?.has(pinyin));
+      const choices=[char];
+      while (choices.length<3 && pool.length) {
+        choices.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]);
+      }
+      for (let k=choices.length-1;k>0;k--) {
+        const j=Math.floor(Math.random()*(k+1));
+        [choices[k],choices[j]]=[choices[j],choices[k]];
+      }
+      return {char,pinyin,choices};
+    });
+  }
+  // 单独记下这十次完成的原句。学完全部语料后的复习也计数，不用去重后的总句数取模。
+  function newSnake(history=[]) {
+    const end=history.length-history.length%rules.snakeSize;
+    return {
+      queue:history.slice(end), batch:history.slice(Math.max(0,end-rules.snakeSize),end),
+      pending:false, prize:null
+    };
+  }
+  function collectSnake(state) {
+    const snake=state.snake;
+    snake.pending=false;
+    snake.queue.push(state.round.sentence);
+    if (snake.queue.length!==rules.snakeSize) return;
+    snake.batch=snake.queue;
+    snake.queue=[];
+    snake.prize=null;
+    snake.pending=true;
+    // 同时解锁的飞车仍可手动进入，避免连续弹两局。
+    state.race.pending=false;
+  }
+  function snakeMenu(state) {
+    const pool=[];
+    for (const id of state.snake.batch) {
+      const sentence=sentences.get(id);
+      sentence?.chars.forEach((char,i)=>pool.push({char,pinyin:sentence.pinyin[i]}));
+    }
+    const menu=[];
+    while (pool.length && menu.length<6) {
+      const item=pool.splice(Math.floor(Math.random()*pool.length),1)[0];
+      // 任选一块作为目标时，盘面上都只能有一个正确答案。
+      if (menu.some(q=>q.char===item.char || readings.get(q.char).has(item.pinyin) ||
+        readings.get(item.char).has(q.pinyin))) continue;
+      menu.push(item);
+    }
+    return menu;
+  }
+  function finishSnake(state) {
+    const snake=state.snake;
+    if (snake.batch.length!==rules.snakeSize || snake.prize!==null) return null;
+    snake.prize=pick([6,7,8]);
+    snake.pending=false;
+    state.inventory[snake.prize]++;
+    return snake.prize;
+  }
   function fresh() {
     const state = {
       version: rules.version, completed: [], hunger: rules.hunger, sunlight: 0, growth: 0,
       power: null, inventory: rules.blocks.map(() => 0), misses: 0, claimed: [],
       music: true, sound: true, speech: true, pet: null, land: Array(rules.columns * rules.rows).fill(null),
-      round: null, lastSettled: null
+      round: null, lastSettled: null, race: newRace(), snake: newSnake()
     };
     start(state);
     return state;
@@ -77,6 +163,8 @@ window.Craft = (() => {
     const before = stage(state);
     state.lastSettled = round.id;
     const reward = round.reward = {blocks: [], milestone: false, newStage: false, power: null};
+    collectSentence(state.race, target(state));
+    collectSnake(state);
     if (first) state.completed.push(round.sentence);
     if (first || rules.rewardRepeats) {
       state.hunger = Math.min(rules.maxHunger, state.hunger + rules.restore);
@@ -121,6 +209,15 @@ window.Craft = (() => {
     return true;
   }
 
+  function finishRace(state) {
+    const race = state.race;
+    if (race.letters.length !== rules.raceSize || race.prize !== null) return null;
+    race.pending = false;
+    race.prize = pick([3,4,5]);
+    state.inventory[race.prize]++;
+    return race.prize;
+  }
+
   function usePower(state) {
     if (!active(state) || !state.power) return;
     const {name} = state.power;
@@ -155,6 +252,52 @@ window.Craft = (() => {
       new Set(s.claimed).size === s.claimed.length);
     if (s.music === undefined) s.music = true; // 兼容没有音乐开关的 V1 存档
     check(typeof s.music === 'boolean' && typeof s.sound === 'boolean' && typeof s.speech === 'boolean');
+    const legacyRace = s.race?.unit === undefined;
+    if (s.race === undefined) s.race = newRace();
+    if (s.race.pending === undefined) s.race.pending = false;
+    const {fuel,letters,prize,pending} = s.race;
+    const hanzi = list => Array.isArray(list) && list.every(ch => typeof ch === 'string' && /^\p{Script=Han}$/u.test(ch));
+    check(hanzi(fuel) && fuel.length < rules.raceSize && hanzi(letters) &&
+      (letters.length === 0 || letters.length === rules.raceSize) &&
+      (prize === null || (letters.length && [3,4,5].includes(prize))) &&
+      typeof pending === 'boolean' && (!pending || (letters.length && prize===null)));
+    if (legacyRace) {
+      // 旧版按字计数：保留已解锁的飞车和奖品，取消旧弹窗，按已完成句子恢复本组进度。
+      s.race = {...newRace(), letters, prize};
+      const remainder = s.completed.length % rules.raceSize;
+      for (const id of s.completed.slice(s.completed.length - remainder)) {
+        const sentence = sentences.get(id);
+        if (sentence) collectSentence(s.race, sentence);
+      }
+    }
+    check(s.race.unit === 'sentence');
+    if (s.snake===undefined) {
+      s.snake=newSnake(s.completed);
+      if (s.race.pending && s.snake.batch.length && !s.snake.queue.length) {
+        s.snake.pending=true;
+        s.race.pending=false;
+      }
+    }
+    const {queue,batch,prize:snakePrize,pending:snakePending}=s.snake;
+    check(Array.isArray(queue) && queue.length<rules.snakeSize && Array.isArray(batch) &&
+      (!batch.length || batch.length===rules.snakeSize) &&
+      [...queue,...batch].every(id=>s.completed.includes(id)) &&
+      (snakePrize===null || (batch.length && [6,7,8].includes(snakePrize))) &&
+      typeof snakePending==='boolean' && (!snakePending || (batch.length && !queue.length && snakePrize===null && !s.race.pending)));
+    if (batch.length && !batch.some(id=>sentences.has(id))) s.snake=newSnake(queue);
+    // 未记录原句读音的旧存档优先从已完成的句子恢复；不清空学习和建造进度。
+    const learnedReadings = new Map();
+    for (const id of s.completed) {
+      const sentence=sentences.get(id);
+      sentence?.chars.forEach((ch,i)=>learnedReadings.set(ch,sentence.pinyin[i]));
+    }
+    for (const [key,chars] of [['fuelPinyin',s.race.fuel],['pinyin',s.race.letters]]) {
+      const saved = s.race[key];
+      s.race[key]=chars.map((ch,i)=>{
+        const known=readings.get(ch);
+        return known?.has(saved?.[i]) ? saved[i] : learnedReadings.get(ch) || known?.values().next().value || '';
+      });
+    }
     check(s.pet == null || pets(s).includes(s.pet));
     check(s.power === null || (rules.powers.includes(s.power.name) && count(s.power.charges) &&
       s.power.charges > 0 && s.power.charges <= rules.charges));
@@ -178,5 +321,6 @@ window.Craft = (() => {
     } else check(r.reward === null && r.id !== s.lastSettled);
     return s;
   }
-  return {key, rules, sentences, target, start, fresh, restore, move, usePower, build, stage, level, pets, active};
+  return {key, rules, sentences, target, start, fresh, restore, move, raceQuestions, finishRace,
+    snakeMenu, finishSnake, usePower, build, stage, level, pets, active};
 })();
