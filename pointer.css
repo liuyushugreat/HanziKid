@@ -1,0 +1,13 @@
+/* 点击热点在食指尖端。使用原生光标，拖动时也不拦截触摸或鼠标事件。 */
+:root {
+  --hand: url("hand-berry.svg") 21 4, pointer;
+}
+
+#race, #builder[data-night="true"] {
+  --hand: url("hand-lemon.svg") 21 4, pointer;
+}
+
+/* 覆盖控件、可拖动方块和游戏画布各自的默认光标。 */
+*, dialog::backdrop, input::file-selector-button {
+  cursor: var(--hand) !important;
+}

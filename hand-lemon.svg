@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="64" viewBox="0 0 60 64">
+  <defs>
+    <linearGradient id="lemon" x2="0" y2="1">
+      <stop stop-color="#fff86b"/>
+      <stop offset="1" stop-color="#ffbf00"/>
+    </linearGradient>
+    <path id="glove" d="M15 31V10a6 6 0 0 1 12 0v10c2-5 9-4 10 1 3-4 9-2 10 3 4-3 9 0 9 5v6c0 8-5 11-7 17H22L6 35c-5-6 2-12 7-6Z"/>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="white" stroke-width="8">
+      <use href="#glove"/>
+      <rect x="20" y="50" width="31" height="10" rx="4"/>
+    </g>
+    <g stroke="#211431" stroke-width="3.5">
+      <use href="#glove" fill="url(#lemon)"/>
+      <path d="M27 20v7m10-6v7m10-4v6" stroke-width="3"/>
+      <rect x="20" y="50" width="31" height="10" rx="4" fill="#fffdf6"/>
+    </g>
+    <path d="M19 20V11q0-3 3-3M9 31l4 4" fill="none" stroke="white" stroke-width="3"/>
+    <path d="m35 30 2.6 5.2 5.8.8-4.2 4.1 1 5.7-5.2-2.7-5.2 2.7 1-5.7-4.2-4.1 5.8-.8Z" fill="#ff2869" stroke="#762240" stroke-width="1.5"/>
+    <circle cx="44.5" cy="55" r="2.3" fill="#ea0054"/>
+  </g>
+</svg>
