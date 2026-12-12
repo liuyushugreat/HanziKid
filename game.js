@@ -9,7 +9,7 @@
     return node;
   };
   const panel = $('panel');
-  let state, selected = null, drag = null, material = null, hintTimer, messageTimer;
+  let state, selected = null, drag = null, hintTimer, messageTimer;
   let blockedSave = false;
   function notice(message) {
     $('notice').hidden = false;
@@ -54,13 +54,14 @@
   document.querySelectorAll('[data-sprite]').forEach(c => art.sprite(c, c.dataset.sprite));
 
   // 背景音乐与方块音效、朗读各自独立。页面只维护一个循环播放器。
-  const race = $('race'), snake = $('snake');
+  const race = $('race'), snake = $('snake'), builder = $('builder');
   const pendingGame = () => state.snake.pending || state.race.pending;
   let music = $('meadow');
-  const raceMusic = $('raceMusic'), snakeMusic = $('snakeMusic');
+  const raceMusic = $('raceMusic'), snakeMusic = $('snakeMusic'), homeMusic=$('homeMusic');
   const musicButton = $('music');
   raceMusic.append(musicButton.firstElementChild.cloneNode(true));
   snakeMusic.append(musicButton.firstElementChild.cloneNode(true));
+  homeMusic.append(musicButton.firstElementChild.cloneNode(true));
   const cheers = ['耶！你真棒！', '太厉害啦！', '哇！胜利啦！'];
   let cheer = null;
   function duckMusic(quiet) {
@@ -73,33 +74,36 @@
       music = track;
       duckMusic(false);
     }
-    for (const btn of [musicButton,raceMusic,snakeMusic]) {
+    for (const btn of [musicButton,raceMusic,snakeMusic,homeMusic]) {
       btn.setAttribute('aria-pressed',String(state.music));
       btn.title = state.music ? '关闭背景音乐' : '打开背景音乐';
     }
     if (!state.music || document.hidden || race.dataset.mode==='paused' || snake.dataset.mode==='paused' || (panel.open && !$('options').hidden)) {
       music.pause();
     } else if (music.paused) {
-      const btn = race.open ? raceMusic : snake.open ? snakeMusic : musicButton;
+      const btn = race.open ? raceMusic : snake.open ? snakeMusic : builder.open ? homeMusic : musicButton;
       music.play().catch(error => {
         if (error.name === 'NotAllowedError') btn.title = '点一下游戏画面开始播放音乐';
         if (error.name === 'NotSupportedError') btn.title = '无法播放背景音乐';
       });
     }
   }
-  snakeMusic.onclick = raceMusic.onclick = musicButton.onclick = () => {
+  homeMusic.onclick = snakeMusic.onclick = raceMusic.onclick = musicButton.onclick = () => {
     state.music = !state.music;
     save();
     syncMusic();
   };
   // 浏览器可能禁止有声自动播放；在首次有效操作时再试，触屏在抬手时才获得许可。
   function unlockMusic(event) {
-    if (music.paused && state.music && !event.target.closest('#music,#raceMusic,#snakeMusic')) syncMusic();
+    if (music.paused && state.music && !event.target.closest('#music,#raceMusic,#snakeMusic,#homeMusic')) syncMusic();
   }
   document.addEventListener('pointerup',unlockMusic,true);
   document.addEventListener('keydown',unlockMusic,true);
   document.addEventListener('visibilitychange',() => {
-    if (document.hidden) stopSpeech();
+    if (document.hidden) {
+      stopSpeech();
+      if (builder.open) stopClip();
+    }
     else if (pendingGame()) scheduleBonus();
     syncMusic();
   });
@@ -256,7 +260,7 @@
     const list = synth?.getVoices().filter(v => v.localService && /^zh(?:[-_]|$)/i.test(v.lang)) || [];
     voice = list.find(v => /^zh[-_]CN/i.test(v.lang)) || list[0] || null;
     speechUI();
-    if (!old && voice && playing() && !panel.open && !race.open && !snake.open) speak(target().text);
+    if (!old && voice && playing() && !panel.open && !race.open && !snake.open && !builder.open) speak(target().text);
   }
   $('listen').onclick = () => {
     if (canSpeak()) speak(target().text);
@@ -307,7 +311,7 @@
   }
   function world() {
     art.landscape($('scenery'), C.stage(state),state.completed.length);
-    art.village($('village'),state.land);
+    HomeArt.village($('village'),state);
     $('pet').hidden = !state.pet;
     if (state.pet) {
       art.pet($('pet').firstElementChild,state.pet);
@@ -331,9 +335,11 @@
     const fed=state.snake.pending ? rules.snakeSize : state.snake.queue.length;
     $('snakeFuel').textContent=`${fed}/${rules.snakeSize}句`;
     $('snakeGate').title=state.snake.batch.length ? '用上组十句话喂小蛇' : `再拼 ${rules.snakeSize-fed} 句话解锁贪吃蛇`;
-    $('next').textContent = state.snake.pending ? '去喂小蛇 ▶' : state.race.pending ? '去搭火箭 ▶' : '下一句 ▶';
+    $('next').textContent = state.snake.pending ? '去喂小蛇 ▶' : state.race.pending ? '去搭火箭 ▶' :
+      state.nextPlan ? `学「${state.nextPlan}」▶` : '下一句 ▶';
     $('raceGate').title = left ? `再拼 ${left} 句话开启新赛道` : '五句话拼好啦，去搭火箭吧！';
-    $('raceFromBuild').textContent = state.race.letters.length ? '星轨飞车 ▶' : `再拼 ${left} 句话开启星轨飞车`;
+    $('raceFromBuild').textContent = '星轨飞车 ▶';
+    $('raceFromBuild').hidden = !state.race.letters.length;
     $('raceFromBuild').disabled = !state.race.letters.length;
     const power = state.power;
     $('power').disabled = !playing() || !power;
@@ -345,7 +351,8 @@
     const reward = state.round.reward;
     if (!text && reward) {
       const next = rules.stages[C.stage(state)+1];
-      text = reward.newStage ? `${C.level(state).name}解锁啦！` :
+      text = reward.plans.length ? `新图纸：${reward.plans.map(k=>C.planFor(k).name).join('、')}！` :
+        reward.newStage ? `${C.level(state).name}解锁啦！` :
         reward.milestone ? '收到了蛇行丸！' :
         next && state.completed.length%2===0 ? `再拼 ${next.min-state.completed.length} 句，${next.pet}就来啦！` :
         '拼好啦！去建造吧！';
@@ -424,6 +431,11 @@
     }
     if (reward.power) loot.append(el('span','loot-item',`获得${reward.power}`));
     if (reward.milestone) loot.append(el('span','loot-item','蛇行丸 +1'));
+    if (reward.plans.length) {
+      const plans=el('button','btn gold',`新图纸 ×${reward.plans.length}`);
+      plans.onclick=()=>enterHome(true,reward.plans[0]);
+      loot.append(plans);
+    }
   }
   function render() {
     const {slots, order} = state.round;
@@ -679,7 +691,7 @@
     const deadline = performance.now()+10000;
     // 等胜利配音和整句朗读结束后再进入本轮小游戏。
     function launch() {
-      if (!pendingGame() || panel.open || race.open || snake.open || document.hidden) return;
+      if (!pendingGame() || panel.open || race.open || snake.open || builder.open || document.hidden) return;
       if ((cheer || synth?.speaking) && performance.now()<deadline) {
         bonusTimer=setTimeout(launch,200);
         return;
@@ -736,6 +748,7 @@
     select(null);
     stopSpeech();
     if (panel.open) panel.close();
+    if (builder.open) builder.close();
     game.open();
     state.race.pending=false;
     state.snake.pending=false;
@@ -753,11 +766,11 @@
     syncMusic();
     panel.scrollTop = 0;
   }
-  $('close').onclick = $('resume').onclick = $('finish').onclick = () => panel.close();
+  $('close').onclick = $('resume').onclick = () => panel.close();
   panel.onclose = () => {
     world();
     syncMusic();
-    if (pendingGame()) scheduleBonus();
+    if (!builder.open && pendingGame()) scheduleBonus();
   };
   $('map').onclick = () => {
     $('stages').replaceChildren();
@@ -770,22 +783,16 @@
     });
     show('journey',`探索世界 · ${state.completed.length} 句`);
   };
-  function inventory(node,choose) {
-    node.replaceChildren();
-    rules.blocks.forEach((name,id) => {
-      const item = el(choose?'button':'div',choose && id===material?'chosen':'');
-      item.append(art.block(id),el('span','',name),el('b','',`×${state.inventory[id]}`));
-      if (choose) {
-        item.disabled = !state.inventory[id];
-        item.onclick = () => { material = id; drawBuilder(); };
-      }
-      node.append(item);
-    });
-  }
   $('bag').onclick = () => {
     const summary = [`饱食度 ${state.hunger}`,`阳光 ${state.sunlight}`,`蛇行丸 ${state.claimed.length}`];
     $('summary').replaceChildren(...summary.map(text=>el('span','',text)));
-    inventory($('items'),false);
+    $('items').replaceChildren(...rules.blocks.map((name,id)=>{
+      const item = el('div','');
+      item.append(art.block(id),el('span','',name),el('b','',`×${state.inventory[id]}`));
+      return item;
+    }));
+    const learned=C.plans.filter(p=>C.unlocked(state,p.key)).length;
+    $('bagPlans').textContent=`汉字图纸 ${learned}/${C.plans.length} · 已点亮 ${state.lit.length} ★`;
     const pets = C.pets(state);
     $('friends').replaceChildren();
     if (!pets.length) $('friends').append(el('span','','拼满 5 句，小猫来做客！'));
@@ -805,34 +812,27 @@
     if (!pets.includes('小龙')) $('friends').append(el('small','',`攒够 ${rules.dragonSunlight} 个阳光，孵出小龙！`));
     show('collection','我的背包');
   };
-  function drawBuilder() {
-    $('land').replaceChildren();
-    $('buildTip').textContent = material===null ? '点方块收回背包。拼好一句话，就能得到新方块！' : '选一块积木，点格子搭出自己的家！';
-    state.land.forEach((id,i) => {
-      const cell = el('button','');
-      cell.setAttribute('aria-label',`第${i+1}格 ${id===null?'空地':rules.blocks[id]}`);
-      if (id!==null) cell.append(art.block(id));
-      else cell.textContent = '+';
-      cell.onclick = () => {
-        if (!C.build(state,i,material)) return;
-        save();
-        sound([392,523]);
-        if (!state.inventory[material]) material = null;
-        drawBuilder();
-      };
-      $('land').append(cell);
-    });
-    inventory($('palette'),true);
-    const erase = el('button',material===null?'chosen':'','收回');
-    erase.onclick = () => { material = null; drawBuilder(); };
-    $('palette').append(erase);
+  const home=window.createHome({
+    save, sound, readAnswer, silence, speak, syncMusic,
+    leave(key) {
+      world();
+      if (race.open || snake.open) return;
+      if (key && C.requestPlan(state,key)) {
+        begin();
+        bubble(state.nextPlan ? `下一句就学「${key}」！` : `拼好这句，解锁${C.planFor(key).name}！`,4500);
+      } else if (pendingGame()) scheduleBonus();
+      else if (playing()) speak(target().text);
+    }
+  });
+  function enterHome(plans=false,key) {
+    clearTimeout(bonusTimer);
+    clearDrag();
+    silence();
+    if (panel.open) panel.close();
+    home.open(state,plans,key);
   }
-  $('build').onclick = $('goBuild').onclick = () => {
-    const id = state.inventory.findIndex(n=>n>0);
-    material = id<0?null:id;
-    drawBuilder();
-    show('builder','建造我的家');
-  };
+  $('build').onclick = $('goBuild').onclick = () => enterHome();
+  $('bagPlans').onclick=()=>enterHome(true);
 
   $('settings').onclick = () => {
     $('sound').checked = state.sound;

@@ -173,13 +173,6 @@ window.CraftArt = (() => {
     return c;
   }
 
-  function village(canvas, land) {
-    const rect = surface(canvas, 16 * Craft.rules.columns, 16 * Craft.rules.rows);
-    land.forEach((id,i) => {
-      if (id !== null) tile(rect, i % Craft.rules.columns * 16, Math.floor(i / Craft.rules.columns)*16, id);
-    });
-  }
-
   function landscape(canvas, stage, count) {
     const scale = Math.max(2, Math.round(canvas.clientHeight / 130));
     const w = Math.ceil(canvas.clientWidth / scale), h = Math.ceil(canvas.clientHeight / scale);
@@ -306,5 +299,5 @@ window.CraftArt = (() => {
       r(x,ground+7,1,5,'#3e9f32'); r(x-1,ground+4,3,3,'#fffef4'); r(x,ground+5,1,1,'#ff9b19');
     }
   }
-  return {sprite, block, village, landscape, pet};
+  return {sprite, block, landscape, pet};
 })();

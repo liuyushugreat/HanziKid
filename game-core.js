@@ -14,7 +14,7 @@ window.Craft = (() => {
     ],
     powers: ['磁力吸附', '回声之耳', '影子提示', '拼音之光', '伙伴帮助'],
     blocks: ['草地砖', '木头砖', '石头砖', '星星砖', '彩虹砖', '月光砖', '钻石砖', '太阳砖', '神秘晶石'],
-    columns: 9, rows: 5, dragonSunlight: 10, raceSize: 5, snakeSize: 10
+    columns: 9, rows: 5, height: 6, dragonSunlight: 10, raceSize: 5, snakeSize: 10
   };
   const pick = items => items[Math.floor(Math.random() * items.length)];
   const stage = state => rules.stages.filter(x => x.min <= state.completed.length).length - 1;
@@ -27,6 +27,36 @@ window.Craft = (() => {
   }
   const sentences = window.readCraftSentences(window.SENTENCE_GROUPS);
   const target = state => sentences.get(state.round.sentence);
+  // 用原句里的读音做图纸钥匙，优先推荐最短的相关句子。存档用汉字而非图纸序号。
+  const plans = [
+    ['家','红顶小屋','小屋冒出爱心啦！'], ['树','苹果树','苹果大丰收！'],
+    ['风','风车','风车转得好快！'], ['水','喷泉','水花跳起来啦！'],
+    ['车','小赛车','赛车发动啦！'], ['花','向日葵花','花儿长高啦！'],
+    ['灯','路灯','金色的灯光亮起来啦！'], ['船','帆船','小船乘风破浪！'],
+    ['雪','雪人','下雪啦！'], ['虹','彩虹门','彩虹在闪光！'],
+    ['飞','飞行火箭','火箭升空啦！'], ['楼','城楼','城楼放烟花啦！']
+  ].map(([key,name,action])=>{
+    const lessons=[...sentences.values()].filter(s=>s.chars.includes(key)).sort((a,b)=>a.chars.length-b.chars.length);
+    const first=lessons[0];
+    return {key,name,action,lesson:first?.id,py:first?.pinyin[first.chars.indexOf(key)]};
+  });
+  const planFor = key => plans.find(p=>p.key===key);
+  const unlocked = (state,key) => Boolean(planFor(key)) && state.completed.some(id=>id.includes(key));
+  function requestPlan(state,key) {
+    const plan=planFor(key);
+    if (!plan?.lesson || unlocked(state,key)) return false;
+    if (active(state) && target(state).chars.includes(key)) {
+      state.nextPlan=null;
+      state.round.wish=key;
+      return true;
+    }
+    state.nextPlan=key;
+    if (state.snake.pending || state.race.pending) return true;
+    // 不丢掉孩子拼到一半的句子，也不重复发阳光。
+    if (active(state) && !state.round.credited.some(Boolean)) state.round=null;
+    start(state);
+    return true;
+  }
 
   function start(state) {
     if (active(state) || !sentences.size) return;
@@ -37,7 +67,9 @@ window.Craft = (() => {
     if (!pool.length) pool = all;
     const limit = done.size < 2 ? 6 : done.size < 16 ? 8 : done.size < 40 ? 10 : Infinity;
     const short = pool.filter(s => s.chars.length <= limit);
-    const sentence = pick(short.length ? short : pool);
+    const wish=state.nextPlan;
+    const sentence = sentences.get(planFor(wish)?.lesson) || pick(short.length ? short : pool);
+    state.nextPlan=null;
     // 方块的实例编号是它在原句里的索引；重复字也各有独立编号。
     const order = sentence.chars.map((_, i) => i);
     for (let i = order.length - 1; i > 0; i--) {
@@ -47,7 +79,7 @@ window.Craft = (() => {
     if (order.every((id, i) => sentence.chars[id] === sentence.chars[i])) order.push(order.shift());
     state.round = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, sentence: sentence.id,
-      order, slots: order.map(() => null), credited: order.map(() => false), reward: null
+      order, slots: order.map(() => null), credited: order.map(() => false), reward: null, wish
     };
   }
 
@@ -141,7 +173,8 @@ window.Craft = (() => {
     const state = {
       version: rules.version, completed: [], hunger: rules.hunger, sunlight: 0, growth: 0,
       power: null, inventory: rules.blocks.map(() => 0), misses: 0, claimed: [],
-      music: true, sound: true, speech: true, pet: null, land: Array(rules.columns * rules.rows).fill(null),
+      music: true, sound: true, speech: true, pet: null,
+      land: Array.from({length:rules.columns*rules.rows},()=>[]), lit:[], nextPlan:null,
       round: null, lastSettled: null, race: newRace(), snake: newSnake()
     };
     start(state);
@@ -165,6 +198,10 @@ window.Craft = (() => {
     const reward = round.reward = {blocks: [], milestone: false, newStage: false, power: null};
     collectSentence(state.race, target(state));
     collectSnake(state);
+    reward.plans=plans.filter(p=>round.sentence.includes(p.key) && !unlocked(state,p.key)).map(p=>p.key);
+    // 同一句可能解锁多张图纸，先展示孩子主动选的那张。
+    const wishIndex=reward.plans.indexOf(round.wish);
+    if (wishIndex>0) reward.plans.unshift(...reward.plans.splice(wishIndex,1));
     if (first) state.completed.push(round.sentence);
     if (first || rules.rewardRepeats) {
       state.hunger = Math.min(rules.maxHunger, state.hunger + rules.restore);
@@ -225,17 +262,49 @@ window.Craft = (() => {
     return name;
   }
 
-  function build(state, cell, block) {
-    const old = state.land[cell];
-    if (old === undefined || old === block || (block !== null && !(state.inventory[block] > 0))) return false;
-    if (old !== null) state.inventory[old]++;
-    if (block !== null) state.inventory[block]--;
-    state.land[cell] = block;
-    return true;
-  }
-
   const count = v => Number.isSafeInteger(v) && v >= 0;
   const blockId = v => count(v) && v < rules.blocks.length;
+  // 每层记下实际花费的材料。图纸用库存最多的普通砖，不自动扣稀有砖。
+  const basicBrick = state => [0,1,2].sort((a,b)=>state.inventory[b]-state.inventory[a]).find(i=>state.inventory[i]>0);
+  function build(state,cell,id,key=null) {
+    const pile=state.land[cell];
+    if (!count(cell) || !pile) return false;
+    if (id===null) {
+      if (!pile.length) return false;
+      state.inventory[pile.pop().id]++;
+    } else {
+      if (!blockId(id) || !state.inventory[id] || pile.length>=rules.height || pile.at(-1)?.key ||
+        (key!==null && (id>2 || !unlocked(state,key)))) return false;
+      pile.push({id,key});
+      state.inventory[id]--;
+    }
+    return true;
+  }
+  function homeQuestion(state,cell) {
+    const item=state.land[cell]?.at(-1);
+    if (!item) return null;
+    const pool=new Map();
+    for (const id of state.completed) {
+      const line=sentences.get(id);
+      line?.chars.forEach((ch,i)=>pool.set(ch,line.pinyin[i]));
+    }
+    const char=item.key || pick([...pool.keys()]);
+    const pinyin=planFor(item.key)?.py || pool.get(char);
+    if (!pinyin) return null;
+    const others=[...pool.keys()].filter(ch=>ch!==char && !readings.get(ch).has(pinyin));
+    const choices=[char];
+    while (others.length && choices.length<3) {
+      const other=others.splice(Math.floor(Math.random()*others.length),1)[0];
+      choices.splice(Math.floor(Math.random()*(choices.length+1)),0,other);
+    }
+    return {cell,char,pinyin,choices};
+  }
+  function lightPlan(state,cell,char) {
+    if (state.land[cell]?.at(-1)?.key!==char || !unlocked(state,char) || state.lit.includes(char)) return false;
+    state.lit.push(char);
+    state.inventory[3]++;
+    return true;
+  }
   function check(condition) {
     if (!condition) throw new Error('存档内容不完整');
   }
@@ -247,7 +316,17 @@ window.Craft = (() => {
     check([s.hunger, s.sunlight, s.growth, s.misses].every(count) &&
       s.hunger <= rules.maxHunger && s.growth < rules.sunlightThreshold && s.misses <= rules.guarantee);
     check(s.inventory.length === rules.blocks.length && s.inventory.every(count));
-    check(s.land.length === rules.columns * rules.rows && s.land.every(v => v === null || blockId(v)));
+    check(s.land.length === rules.columns * rules.rows);
+    if (s.land.every(v=>v===null || blockId(v))) {
+      s.land=s.land.map(id=>id===null?[]:[{id,key:null}]);
+    }
+    if (s.lit===undefined) s.lit=[];
+    if (s.nextPlan===undefined) s.nextPlan=null;
+    check(s.land.every(pile=>Array.isArray(pile) && pile.length<=rules.height &&
+      pile.every((v,i)=>blockId(v?.id) && (v.key===null ||
+        (i===pile.length-1 && v.id<3 && unlocked(s,v.key))))));
+    check(Array.isArray(s.lit) && new Set(s.lit).size===s.lit.length && s.lit.every(key=>unlocked(s,key)));
+    check(s.nextPlan===null || planFor(s.nextPlan));
     check(s.claimed.every(n => rules.milestones.includes(n) && n <= s.completed.length) &&
       new Set(s.claimed).size === s.claimed.length);
     if (s.music === undefined) s.music = true; // 兼容没有音乐开关的 V1 存档
@@ -303,6 +382,8 @@ window.Craft = (() => {
       s.power.charges > 0 && s.power.charges <= rules.charges));
     const r = s.round;
     check(typeof r?.id === 'string' && typeof r.sentence === 'string');
+    if (r.wish===undefined) r.wish=null;
+    check(r.wish===null || (planFor(r.wish) && r.sentence.includes(r.wish)));
     if (!sentences.has(r.sentence)) {
       s.round = null;
       start(s);
@@ -315,6 +396,10 @@ window.Craft = (() => {
     check(new Set(used).size === used.length && r.credited.every(v => typeof v === 'boolean'));
     check(r.slots.every((id, i) => id === null || (r.credited[i] && r.order.includes(id) && chars[i] === chars[id])));
     if (used.length === chars.length) {
+      if (r.reward) {
+        if (r.reward.plans===undefined) r.reward.plans=[];
+        check(Array.isArray(r.reward.plans) && r.reward.plans.every(key=>unlocked(s,key)));
+      }
       check(r.id === s.lastSettled && s.completed.includes(r.sentence) &&
         Array.isArray(r.reward?.blocks) && r.reward.blocks.every(blockId) &&
         (r.reward.power === null || rules.powers.includes(r.reward.power)));
@@ -322,5 +407,6 @@ window.Craft = (() => {
     return s;
   }
   return {key, rules, sentences, target, start, fresh, restore, move, raceQuestions, finishRace,
-    snakeMenu, finishSnake, usePower, build, stage, level, pets, active};
+    snakeMenu, finishSnake, usePower, build, stage, level, pets, active,
+    plans, planFor, unlocked, requestPlan, basicBrick, homeQuestion, lightPlan};
 })();

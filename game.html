@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="game.css">
   <link rel="stylesheet" href="star-race.css">
   <link rel="stylesheet" href="snake.css">
+  <link rel="stylesheet" href="home.css">
 </head>
 <body>
   <audio id="meadow" src="meadow.mp3" loop preload="auto"></audio>
@@ -92,17 +93,59 @@
     <section id="collection" hidden>
       <div id="summary"></div>
       <h3>我的方块</h3><div id="items" class="inventory"></div>
+      <button class="btn blue" id="bagPlans"></button>
       <h3>我的伙伴</h3><div id="friends"></div>
       <button id="goBuild" class="btn green">去建造 ▶</button>
     </section>
     <section id="journey" hidden><div id="stages"></div></section>
-    <section id="builder" hidden>
-      <button class="btn purple" id="raceFromBuild"></button>
-      <p id="buildTip"></p>
-      <div id="land"></div>
-      <div id="palette" class="inventory"></div>
-      <button class="btn green" id="finish">搭好了！</button>
-    </section>
+  </dialog>
+  <dialog id="builder" aria-label="建造我的家">
+    <canvas id="homeSky" aria-hidden="true"></canvas>
+    <canvas id="land" tabindex="0" aria-label="我的立体小岛。拖动转动视角，点格子搭建。也可用方向键选择，回车放置。"></canvas>
+    <div class="home-top">
+      <button id="finish" class="btn green"><canvas data-sprite="hero"></canvas>回去拼字</button>
+      <strong>建造<span>我的家</span></strong>
+      <div>
+        <button class="btn purple" id="raceFromBuild"></button>
+        <button class="btn square" id="homeTime" aria-label="切换到夜晚">☾</button>
+        <button class="btn square" id="homeMusic" aria-label="背景音乐"></button>
+      </div>
+    </div>
+    <div class="home-message">
+      <canvas id="homeFriend"></canvas>
+      <span id="buildTip" role="status"></span>
+      <button id="homeLearn" class="btn green" hidden></button>
+    </div>
+    <div class="home-view">
+      <button class="btn" id="turnLeft" aria-label="向左转">↶</button>
+      <button class="btn" id="overhead">俯视</button>
+      <button class="btn" id="turnRight" aria-label="向右转">↷</button>
+    </div>
+    <div class="home-tools">
+      <button class="btn" id="undoBuild">↶ 撤销</button>
+      <button class="btn" id="recycle">收回</button>
+      <button class="btn gold" id="homePlay"><canvas data-sprite="star"></canvas>玩一玩</button>
+    </div>
+    <div class="home-tray">
+      <div class="home-tabs">
+        <button class="btn" id="brickTab"><canvas data-sprite="bag"></canvas>我的方块</button>
+        <button class="btn" id="planTab"><canvas data-sprite="hammer"></canvas>汉字图纸 <small></small></button>
+      </div>
+      <div class="home-shelf">
+        <button id="shelfPrev" aria-label="上一组">◀</button>
+        <div id="palette" aria-label="建造材料"></div>
+        <button id="shelfNext" aria-label="下一组">▶</button>
+      </div>
+    </div>
+    <div id="homeQuiz" hidden>
+      <div>
+        <button class="btn square" id="quitQuiz" aria-label="关闭认字挑战">×</button>
+        <canvas id="toyPicture"></canvas>
+        <h2>哪个字读 <b id="toyPy"></b>？</h2>
+        <div id="toyWords"></div>
+        <p id="toyHint" role="status"></p>
+      </div>
+    </div>
   </dialog>
   <dialog id="race" aria-label="星轨飞车">
     <canvas id="orbit" aria-label="看车尾拼音，在赛道上选出对应的汉字"></canvas>
@@ -161,6 +204,8 @@
   <script src="game-data-adapter.js"></script>
   <script src="game-core.js"></script>
   <script src="game-art.js"></script>
+  <script src="home-art.js"></script>
+  <script src="home.js"></script>
   <script src="rocket.js"></script>
   <script src="race-voice.js"></script>
   <script src="star-race.js"></script>
