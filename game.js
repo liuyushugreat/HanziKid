@@ -1,0 +1,706 @@
+(() => {
+  'use strict';
+  const C = window.Craft, art = window.CraftArt, {rules} = C;
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text = '') => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    node.textContent = text;
+    return node;
+  };
+  const panel = $('panel');
+  let state, selected = null, drag = null, material = null, hintTimer, messageTimer;
+  let blockedSave = false;
+  function notice(message) {
+    $('notice').hidden = false;
+    $('notice').textContent = message;
+  }
+  if (!C.sentences.size) {
+    notice('没有可用的句子，请检查 data.js。');
+    return;
+  }
+  function save() {
+    if (blockedSave) return;
+    try {
+      localStorage.setItem(C.key, JSON.stringify(state));
+    } catch {
+      notice('浏览器无法保存进度，离开前请在设置中导出存档。');
+    }
+  }
+  function load() {
+    let raw;
+    try {
+      raw = localStorage.getItem(C.key);
+      if (raw !== null) return C.restore(raw);
+    } catch {
+      if (raw != null) {
+        try {
+          localStorage.setItem(`${C.key}-backup-${Date.now()}`, raw);
+          notice('旧存档无法读取，已留存备份。');
+        } catch {
+          blockedSave = true;
+          notice('旧存档已保留。请在设置中手动导出本次进度。');
+        }
+      } else notice('浏览器未开启本地存储，离开前请导出存档。');
+    }
+    return C.fresh();
+  }
+  state = load();
+  const target = () => C.target(state);
+  const playing = () => C.active(state);
+  const nextSlot = () => state.round.slots.indexOf(null);
+  const findPiece = slot => state.round.order.find(id =>
+    !state.round.slots.includes(id) && target().chars[id] === target().chars[slot]);
+  document.querySelectorAll('[data-sprite]').forEach(c => art.sprite(c, c.dataset.sprite));
+
+  // 背景音乐与方块音效、朗读各自独立。页面只维护一个循环播放器。
+  const music = $('meadow');
+  const musicButton = $('music');
+  const cheers = ['耶！你真棒！', '太厉害啦！', '哇！胜利啦！'];
+  let cheer = null;
+  function duckMusic(quiet) {
+    music.volume = quiet ? .055 : .23;
+  }
+  function syncMusic() {
+    musicButton.setAttribute('aria-pressed',String(state.music));
+    musicButton.title = state.music ? '关闭背景音乐' : '打开背景音乐';
+    if (!state.music || document.hidden || (panel.open && !$('options').hidden)) {
+      music.pause();
+    } else if (music.paused) {
+      music.play().catch(error => {
+        if (error.name === 'NotAllowedError') musicButton.title = '点一下游戏画面开始播放音乐';
+        if (error.name === 'NotSupportedError') musicButton.title = '无法播放背景音乐，请检查 meadow.mp3';
+      });
+    }
+  }
+  musicButton.onclick = () => {
+    state.music = !state.music;
+    save();
+    syncMusic();
+  };
+  // 浏览器可能禁止有声自动播放；在首次有效操作时再试，触屏在抬手时才获得许可。
+  function unlockMusic(event) {
+    if (music.paused && state.music && !musicButton.contains(event.target)) syncMusic();
+  }
+  document.addEventListener('pointerup',unlockMusic,true);
+  document.addEventListener('keydown',unlockMusic,true);
+  document.addEventListener('visibilitychange',() => {
+    if (document.hidden) stopSpeech();
+    syncMusic();
+  });
+  window.addEventListener('pageshow',syncMusic);
+  duckMusic(false);
+
+  // 只选系统标记为本机服务的中文声音，禁止自动回退到在线合成。
+  const synth = window.speechSynthesis;
+  let voice = null, speechId = 0, audio, speechTimer;
+  function sound(notes) {
+    if (!state.sound || !window.AudioContext) return;
+    try {
+      audio ||= new AudioContext();
+      if (audio.state === 'suspended') audio.resume().catch(() => {});
+      notes.forEach((hz, i) => {
+        const osc = audio.createOscillator(), gain = audio.createGain();
+        const t = audio.currentTime + i * .093;
+        osc.type = 'triangle';
+        osc.frequency.value = hz;
+        gain.gain.setValueAtTime(.095, t);
+        gain.gain.exponentialRampToValueAtTime(.0001, t + .26);
+        osc.connect(gain).connect(audio.destination);
+        osc.start(t);
+        osc.stop(t + .27);
+      });
+    } catch { /* 静音环境仍然可以拼字 */ }
+  }
+  function stopSpeech() {
+    speechId++;
+    clearTimeout(speechTimer);
+    if (cheer) {
+      cheer.onended = null;
+      cheer.pause();
+      cheer = null;
+    }
+    synth?.cancel();
+    duckMusic(false);
+  }
+  const canSpeak = () => state.speech && voice;
+  function speak(text, rate = .78) {
+    if (!canSpeak()) return;
+    stopSpeech();
+    const id = speechId;
+    const fallback = () => {
+      if (speechId !== id) return;
+      stopSpeech();
+      voice = null;
+      speechUI();
+      if (playing()) bubble(target().text, 8000);
+    };
+    try {
+      const line = new SpeechSynthesisUtterance(text);
+      line.voice = voice;
+      line.lang = voice.lang;
+      line.rate = rate;
+      line.pitch = 1.06;
+      line.onstart = () => {
+        if (id !== speechId) return;
+        clearTimeout(speechTimer);
+        duckMusic(true);
+      };
+      line.onend = () => {
+        if (id !== speechId) return;
+        clearTimeout(speechTimer);
+        duckMusic(false);
+      };
+      line.onerror = e => {
+        if (id !== speechId) return;
+        if (e.error === 'not-allowed') {
+          clearTimeout(speechTimer);
+          duckMusic(false);
+          bubble('点蓝色按钮，听我读！');
+        } else fallback();
+      };
+      speechTimer = setTimeout(fallback, 3500);
+      synth.speak(line);
+    } catch { fallback(); }
+  }
+  function victoryVoice(index) {
+    stopSpeech();
+    if (!state.speech) return;
+    const clip = new Audio(`cheer-${index+1}.mp3`);
+    cheer = clip;
+    duckMusic(true);
+    // 先欢呼再读句子；切题、暂停、点字时，取消旧回调，避免两路声音抢读。
+    function finish(failed) {
+      if (cheer !== clip) return;
+      stopSpeech();
+      speak((failed ? cheers[index] : '') + target().text);
+    }
+    clip.onended = () => finish(false);
+    clip.onerror = () => finish(true);
+    clip.play().catch(() => finish(true));
+  }
+  function speechUI() {
+    $('listen').hidden = !playing() && !canSpeak();
+    $('listen').querySelector('use').setAttribute('href', canSpeak() ? '#volume' : '#eye');
+    $('listen').querySelector('span').textContent = canSpeak() ? '再听一次' : '看句子';
+    $('voiceInfo').textContent = voice ? `离线声音：${voice.name}` : '没有可用的本机中文声音，可点「看句子」和空格看提示。';
+  }
+  function voices() {
+    const old = voice;
+    const list = synth?.getVoices().filter(v => v.localService && /^zh(?:[-_]|$)/i.test(v.lang)) || [];
+    voice = list.find(v => /^zh[-_]CN/i.test(v.lang)) || list[0] || null;
+    speechUI();
+    if (!old && voice && playing() && !panel.open) speak(target().text);
+  }
+  $('listen').onclick = () => {
+    if (canSpeak()) speak(target().text);
+    else bubble(target().text, 10000);
+  };
+  window.addEventListener('pagehide',() => { stopSpeech(); music.pause(); });
+
+  // 缓存低分辨率字形。不能使用画布时保留可读的浏览器文本。
+  const glyphs = new Map();
+  function glyph(char) {
+    try {
+      if (!glyphs.has(char)) {
+        const sample = el('canvas', '');
+        sample.width = sample.height = 40;
+        const ctx = sample.getContext('2d');
+        ctx.fillStyle = '#30293a';
+        ctx.font = 'bold 34px "Microsoft YaHei", "PingFang SC", sans-serif';
+        const metrics = ctx.measureText(char);
+        const baseline = 20 + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+        if (!Number.isFinite(baseline) || !metrics.width) return document.createTextNode(char);
+        ctx.fillText(char, Math.round(20 - metrics.width/2), Math.round(baseline));
+        glyphs.set(char, sample);
+      }
+      const canvas = glyphs.get(char).cloneNode();
+      canvas.getContext('2d').drawImage(glyphs.get(char),0,0);
+      return canvas;
+    } catch { return document.createTextNode(char); }
+  }
+  function piece(id) {
+    const char = target().chars[id], btn = el('button', 'piece');
+    btn.dataset.id = id;
+    btn.setAttribute('aria-label',char);
+    btn.append(glyph(char));
+    return btn;
+  }
+  function layout() {
+    const n = target().chars.length, root = document.documentElement;
+    const gap = parseFloat(getComputedStyle($('slots')).columnGap);
+    const width = $('slots').clientWidth;
+    const min = innerWidth <= 680 ? 45 : 60;
+    const capacity = Math.max(1,Math.floor((width+gap)/(min+gap)));
+    const rows = Math.ceil(n / capacity), cols = Math.ceil(n / rows);
+    document.body.classList.toggle('multi',playing() && rows>1);
+    const heightLimit = innerHeight * (rows === 1 ? .126 : .17/rows);
+    const tile = Math.min(114, Math.max(min,heightLimit), (width+gap)/cols-gap);
+    root.style.setProperty('--cols',cols);
+    root.style.setProperty('--tile',`${Math.floor(tile)}px`);
+  }
+  function world() {
+    art.landscape($('scenery'), C.stage(state),state.completed.length);
+    art.village($('village'),state.land);
+    $('pet').hidden = !state.pet;
+    if (state.pet) {
+      art.pet($('pet').firstElementChild,state.pet);
+      $('pet').setAttribute('aria-label',`${state.pet}帮我找字`);
+    }
+  }
+  function stats() {
+    const current = C.level(state), next = rules.stages[C.stage(state)+1];
+    const count = state.completed.length;
+    $('place').textContent = current.name;
+    $('count').textContent = next ? `${count}/${next.min} 句` : `${count} 句`;
+    $('stageFill').style.width = next ? `${100*(count-current.min)/(next.min-current.min)}%` : '100%';
+    $('hunger').textContent = state.hunger;
+    $('food').style.width = `${100*state.hunger/rules.maxHunger}%`;
+    $('sun').textContent = state.sunlight;
+    $('sunBox').title = `阳光：再拼对 ${rules.sunlightThreshold-state.growth} 个字获得一个阳光`;
+    $('growth').textContent = `${state.growth}/${rules.sunlightThreshold}`;
+    const power = state.power;
+    $('power').disabled = !playing() || !power;
+    $('power').querySelector('span').textContent = power ? `${power.name} ×${power.charges}` : '待解锁';
+    $('power').title = power ? '点一下使用能力' : '拼好一句话，获得新能力';
+  }
+  function bubble(text, duration) {
+    clearTimeout(messageTimer);
+    const reward = state.round.reward;
+    if (!text && reward) {
+      const next = rules.stages[C.stage(state)+1];
+      text = reward.newStage ? `${C.level(state).name}解锁啦！` :
+        reward.milestone ? '收到了蛇行丸！' :
+        next && state.completed.length%2===0 ? `再拼 ${next.min-state.completed.length} 句，${next.pet}就来啦！` :
+        '拼好啦！去建造吧！';
+    }
+    $('bubble').textContent = text || (selected !== null ? '再点一下空格吧！' :
+      state.round.slots.every(id => id === null) ? '把字块拖进空格吧！' : '点我帮你找下一个字！');
+    if (duration) messageTimer = setTimeout(() => bubble(),duration);
+  }
+  function hop(action = 'hop') {
+    $('hero').classList.remove('hop','wiggle','victory');
+    void $('hero').offsetWidth;
+    $('hero').classList.add(action);
+  }
+  const colors = ['#ffaf22','#fff7c1','#ffe438','#8ef352','#51e0ff','#ff7498','#bb86ff'];
+  function sparks(node) {
+    const box = node.getBoundingClientRect();
+    for (let i=0;i<9;i++) {
+      const dot = el('i','spark');
+      const angle = Math.random()*Math.PI*2, distance = 75*(.4+Math.random());
+      dot.style.left = `${box.x+box.width/2}px`;
+      dot.style.top = `${box.y+box.height/2}px`;
+      dot.style.background = colors[i%colors.length];
+      dot.style.setProperty('--dx',Math.sin(angle)*distance+'px');
+      dot.style.setProperty('--dy',Math.cos(angle)*distance+'px');
+      document.body.append(dot);
+      setTimeout(() => dot.remove(),900);
+    }
+  }
+  function fireworks() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const sky = $('scenery').getBoundingClientRect();
+    const radius = Math.min(150,sky.height*.4,sky.width*.2);
+    const fragment = document.createDocumentFragment();
+    // 三簇烟花在天空依次炸开，不挡住下面的拼音和下一句按钮。
+    [.24,.76,.47].forEach((x,j) => {
+      for (let i=0;i<20;i++) {
+        const star = i%5 === 0;
+        const dot = el(star?'canvas':'i',`firework ${star?'star':'confetti'}`);
+        if (star) art.sprite(dot,'star');
+        else dot.style.background = colors[(i+j)%colors.length];
+        const angle = i*Math.PI/10 + j*.4;
+        const distance = radius*(.6+Math.random()*.5);
+        dot.style.left = `${sky.left+sky.width*x}px`;
+        dot.style.top = `${sky.top+sky.height*(j===2?.42:.52)}px`;
+        dot.style.animationDelay = `${j*.18}s`;
+        dot.style.setProperty('--dx',Math.cos(angle)*distance+'px');
+        dot.style.setProperty('--dy',Math.sin(angle)*distance+'px');
+        dot.style.setProperty('--spin',`${star?28:175}deg`);
+        fragment.append(dot);
+      }
+    });
+    const particles = [...fragment.children];
+    document.body.append(fragment);
+    setTimeout(()=>particles.forEach(dot=>dot.remove()),1500);
+  }
+  function completed() {
+    const {chars, punctuation, pinyin} = target();
+    chars.forEach((ch,i) => {
+      const word = el('button','word');
+      const pair = el('span','');
+      pair.append(el('small','',pinyin[i]),ch);
+      word.append(i===0 ? punctuation[0] : '',pair,punctuation[i+1]);
+      word.onclick = () => {
+        speak(ch);
+        word.animate([{transform:'translateY(-6px)'},{transform:'none'}],{duration:300});
+      };
+      $('slots').append(word);
+    });
+    const loot = $('loot'), reward = state.round.reward;
+    loot.replaceChildren();
+    for (const id of new Set(reward.blocks)) {
+      const quantity = reward.blocks.filter(block=>block===id).length;
+      const label = el('span','loot-item',`${rules.blocks[id]} +${quantity}`);
+      label.prepend(art.block(id));
+      loot.append(label);
+    }
+    if (reward.power) loot.append(el('span','loot-item',`获得${reward.power}`));
+    if (reward.milestone) loot.append(el('span','loot-item','蛇行丸 +1'));
+  }
+  function render() {
+    const {slots, order} = state.round;
+    selected = null;
+    clearTimeout(hintTimer);
+    $('slots').replaceChildren();
+    $('tray').replaceChildren();
+    $('slots').classList.toggle('done',!playing());
+    $('tray').hidden = !playing();
+    $('reward').hidden = playing();
+    $('mission').textContent = playing() ? '拼一拼' : '拼好啦';
+    $('filled').hidden = !playing();
+    $('filled').textContent = `${slots.filter(v=>v!==null).length}/${slots.length}`;
+    if (playing()) {
+      slots.forEach((id,i) => {
+        const cell = id === null ? el('button','cell') : piece(id);
+        if (id === null) {
+          cell.setAttribute('aria-label',`第${i+1}格，点一下看提示`);
+          if (i === nextSlot()) cell.classList.add('first');
+        }
+        cell.dataset.slot = i;
+        $('slots').append(cell);
+      });
+      for (const id of order) {
+        const node = slots.includes(id) ? el('button','vacant') : piece(id);
+        if (node.classList.contains('vacant')) node.setAttribute('aria-label','放回托盘');
+        $('tray').append(node);
+      }
+    } else completed();
+    stats();
+    speechUI();
+    bubble();
+    layout();
+  }
+  function begin() {
+    stopSpeech();
+    syncMusic();
+    document.querySelectorAll('.firework').forEach(dot=>dot.remove());
+    save();
+    render();
+    world();
+    if (playing()) {
+      speak(target().text);
+      if (!state.completed.length && !state.round.credited.some(Boolean)) {
+        hop();
+        hint(0,'guide');
+      }
+    }
+  }
+  function move(id, slot) {
+    const sun = state.sunlight;
+    if (!C.move(state,id,slot)) {
+      select(null);
+      if (slot !== null && target().chars[id] !== target().chars[slot]) hop('wiggle');
+      return;
+    }
+    save();
+    render();
+    if (!playing()) {
+      world();
+      const index = (state.completed.length-1)%cheers.length;
+      hop('victory');
+      bubble(cheers[index],1600);
+      fireworks();
+      sound([523,659,784,1047]);
+      victoryVoice(index);
+    } else if (slot !== null) {
+      const node = $('slots').children[slot];
+      node.classList.add('found');
+      sparks(node);
+      if (state.sunlight > sun) {
+        sound([659,988,1318]);
+        if (state.sunlight===rules.dragonSunlight) {
+          world();
+          bubble('阳光孵出了小龙！',3200);
+        } else bubble('收集到一个阳光！',2200);
+        sparks($('sunBox'));
+      } else sound([440+slot*24,660+slot*36]);
+    }
+  }
+  $('next').onclick = () => {
+    if (playing()) return;
+    C.start(state);
+    begin();
+  };
+
+  // 鼠标与触控都使用 Pointer Events。拖影不接收事件，以便命中它下面的格子。
+  function select(id) {
+    selected = id;
+    document.querySelectorAll('.piece').forEach(btn => btn.classList.toggle('selected',+btn.dataset.id===id));
+    bubble();
+  }
+  function clickBlock(node) {
+    if (!playing()) return;
+    const cell = node.closest('[data-slot]'), block = node.closest('.piece');
+    if (block && +block.dataset.id === selected) select(null);
+    else if (cell && selected !== null) move(selected,+cell.dataset.slot);
+    else if (block) {
+      select(+block.dataset.id);
+      speak(target().chars[selected]);
+    } else if (cell) hint(+cell.dataset.slot,'hint');
+    else if (node.closest('#tray') && selected !== null) move(selected,null);
+  }
+  const frame = document.querySelector('.frame');
+  frame.addEventListener('pointerdown', e => {
+    const node = e.target.closest('.piece,.cell,.vacant');
+    if (!node || drag || !e.isPrimary || e.button !== 0) return;
+    node.setPointerCapture(e.pointerId);
+    drag = {node,pointer:e.pointerId,x:e.clientX,y:e.clientY,id:+node.dataset.id};
+  });
+  function clearDrag() {
+    if (!drag) return;
+    drag.ghost?.remove();
+    drag.node.classList.remove('dim');
+    drag.over?.classList.remove('over');
+    drag = null;
+  }
+  frame.addEventListener('pointermove', e => {
+    if (drag?.pointer !== e.pointerId || !drag.node.classList.contains('piece')) return;
+    if (!drag.ghost) {
+      if (Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<7) return;
+      const clone = piece(drag.id);
+      clone.style.width = drag.node.offsetWidth+'px';
+      clone.className = 'piece ghost';
+      document.body.append(clone);
+      drag.ghost = clone;
+      drag.node.classList.add('dim');
+    }
+    const size = drag.node.offsetWidth;
+    drag.ghost.style.left = e.clientX-size/2+'px';
+    drag.ghost.style.top = e.clientY-size*.68+'px';
+    drag.over?.classList.remove('over');
+    drag.over = document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-slot]');
+    drag.over?.classList.add('over');
+  });
+  frame.addEventListener('pointerup', e => {
+    if (drag?.pointer !== e.pointerId) return;
+    const {id,ghost,node} = drag;
+    clearDrag();
+    const hit = document.elementFromPoint(e.clientX,e.clientY);
+    // 触摸拖放或转屏之后，浏览器可能会省略下一次合成 click。
+    if (!ghost) {
+      if (node.contains(hit)) clickBlock(node);
+      return;
+    }
+    const slot = hit?.closest('[data-slot]');
+    if (slot) move(id,+slot.dataset.slot);
+    else if (hit?.closest('#tray')) move(id,null);
+    else select(null);
+  });
+  frame.addEventListener('lostpointercapture',e => { if (drag?.pointer === e.pointerId) clearDrag(); });
+  frame.addEventListener('click',e => {
+    if (e.detail === 0 && !drag && e.target.closest('.rack')) clickBlock(e.target);
+  });
+  window.addEventListener('blur',clearDrag);
+
+  function hint(slot, kind) {
+    if (!playing() || state.round.slots[slot] !== null) return;
+    clearTimeout(hintTimer);
+    document.querySelectorAll('.cell.hint,.cell.guide').forEach(c => {
+      c.classList.remove('hint','guide','spell');
+      c.textContent = '';
+    });
+    const node = $('slots').children[slot];
+    node.classList.add(kind==='guide'?'guide':'hint');
+    node.classList.toggle('spell',kind==='spell');
+    node.textContent = kind==='spell' ? target().pinyin[slot] : target().chars[slot];
+    if (kind==='hint') speak(target().chars[slot]);
+    hintTimer = setTimeout(() => {
+      node.classList.remove('hint','guide','spell');
+      node.textContent = '';
+    },kind==='guide'?4500:3200);
+  }
+  $('hero').onclick = $('bubble').onclick = () => {
+    hop();
+    if (playing()) hint(nextSlot(),'hint');
+    else speak(target().text);
+  };
+  $('pet').onclick = () => {
+    $('pet').animate([{transform:'translateY(-14px)'},{transform:'none'}],330);
+    if (!playing()) return speak(target().text);
+    const slot = nextSlot();
+    hint(slot,'hint');
+    sparks($('tray').querySelector(`[data-id="${findPiece(slot)}"]`));
+  };
+  $('power').onclick = () => {
+    const power = C.usePower(state);
+    if (!power) return;
+    save();
+    stats();
+    const i = nextSlot(), id = findPiece(i);
+    const block = $('tray').querySelector(`[data-id="${id}"]`);
+    switch (power) {
+      case '磁力吸附': {
+        const from = block.getBoundingClientRect();
+        move(id,i);
+        const node = $('slots').children[i], to = node.getBoundingClientRect();
+        node.animate([{transform:`translate(${from.left-to.left}px,${from.top-to.top}px)`},{transform:'none'}],350);
+        break;
+      }
+      case '回声之耳':
+        if (canSpeak()) speak(target().text,.58);
+        else bubble(target().text,12000);
+        sparks($('listen'));
+        break;
+      case '影子提示': hint(i,'guide'); break;
+      case '拼音之光': hint(i,'spell'); break;
+      case '伙伴帮助': {
+        const chick = el('canvas','');
+        art.sprite(chick,'chick');
+        const box = block.getBoundingClientRect();
+        Object.assign(chick.style,{position:'fixed',top:box.y-34+'px',left:box.x+box.width/2-18+'px',width:'36px',zIndex:3});
+        document.body.append(chick);
+        chick.animate([{transform:'translateY(-8px)'},{transform:'none'}],{iterations:5,duration:450});
+        setTimeout(()=>chick.remove(),2250);
+        hint(i,'hint');
+      }
+    }
+  };
+
+  // 暂停、世界地图、方块背包与建造
+  function show(section,title) {
+    clearDrag();
+    stopSpeech();
+    for (const node of panel.querySelectorAll('section')) node.hidden = node.id !== section;
+    $('heading').textContent = title;
+    if (!panel.open) panel.showModal();
+    syncMusic();
+    panel.scrollTop = 0;
+  }
+  $('close').onclick = $('resume').onclick = $('finish').onclick = () => panel.close();
+  panel.onclose = () => { world(); syncMusic(); };
+  $('map').onclick = () => {
+    $('stages').replaceChildren();
+    rules.stages.forEach((s,i) => {
+      const row = el('div','stage'+(i===C.stage(state)?' current':''));
+      const info = el('div','',s.name);
+      info.append(el('small','',s.unlock));
+      row.append(art.block([0,1,5,8,4][i]),info,el('b','',i<=C.stage(state)?'已到达':`${s.min} 句`));
+      $('stages').append(row);
+    });
+    show('journey',`探索世界 · ${state.completed.length} 句`);
+  };
+  function inventory(node,choose) {
+    node.replaceChildren();
+    rules.blocks.forEach((name,id) => {
+      const item = el(choose?'button':'div',choose && id===material?'chosen':'');
+      item.append(art.block(id),el('span','',name),el('b','',`×${state.inventory[id]}`));
+      if (choose) {
+        item.disabled = !state.inventory[id];
+        item.onclick = () => { material = id; drawBuilder(); };
+      }
+      node.append(item);
+    });
+  }
+  $('bag').onclick = () => {
+    const summary = [`饱食度 ${state.hunger}`,`阳光 ${state.sunlight}`,`蛇行丸 ${state.claimed.length}`];
+    $('summary').replaceChildren(...summary.map(text=>el('span','',text)));
+    inventory($('items'),false);
+    const pets = C.pets(state);
+    $('friends').replaceChildren();
+    if (!pets.length) $('friends').append(el('span','','拼满 5 句，小猫来做客！'));
+    for (const name of pets) {
+      const button = el('button',state.pet===name?'active':'',name);
+      const icon = el('canvas','');
+      art.pet(icon,name);
+      button.prepend(icon);
+      button.onclick = () => {
+        state.pet = name;
+        save();
+        panel.close();
+        bubble(`点${name}，帮你找字！`,3000);
+      };
+      $('friends').append(button);
+    }
+    if (!pets.includes('小龙')) $('friends').append(el('small','',`攒够 ${rules.dragonSunlight} 个阳光，孵出小龙！`));
+    show('collection','我的背包');
+  };
+  function drawBuilder() {
+    $('land').replaceChildren();
+    $('buildTip').textContent = material===null ? '点方块收回背包。拼好一句话，就能得到新方块！' : '选一块积木，点格子搭出自己的家！';
+    state.land.forEach((id,i) => {
+      const cell = el('button','');
+      cell.setAttribute('aria-label',`第${i+1}格 ${id===null?'空地':rules.blocks[id]}`);
+      if (id!==null) cell.append(art.block(id));
+      else cell.textContent = '+';
+      cell.onclick = () => {
+        if (!C.build(state,i,material)) return;
+        save();
+        sound([392,523]);
+        if (!state.inventory[material]) material = null;
+        drawBuilder();
+      };
+      $('land').append(cell);
+    });
+    inventory($('palette'),true);
+    const erase = el('button',material===null?'chosen':'','收回');
+    erase.onclick = () => { material = null; drawBuilder(); };
+    $('palette').append(erase);
+  }
+  $('build').onclick = $('goBuild').onclick = () => {
+    const id = state.inventory.findIndex(n=>n>0);
+    material = id<0?null:id;
+    drawBuilder();
+    show('builder','建造我的家');
+  };
+
+  $('settings').onclick = () => {
+    $('sound').checked = state.sound;
+    $('speech').checked = state.speech;
+    $('saveInfo').textContent = '';
+    show('options','休息一下');
+  };
+  $('sound').onchange = e => { state.sound=e.target.checked; save(); sound([523,659]); };
+  $('speech').onchange = e => {
+    state.speech=e.target.checked;
+    save();
+    if (state.speech) voices();
+    else stopSpeech();
+    speechUI();
+  };
+  $('save').onclick = () => {
+    const link = el('a','');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}));
+    link.download = `汉字方块世界-${state.completed.length}句.json`;
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+  };
+  function replaceState(next) {
+    state = next;
+    blockedSave = false;
+    $('notice').hidden = true;
+    panel.close();
+    begin();
+  }
+  $('load').onclick = () => $('file').click();
+  $('file').onchange = async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const imported = C.restore(await file.text());
+      if (confirm(`用导入的 ${imported.completed.length} 句存档替换当前游戏进度吗？`)) replaceState(imported);
+    } catch { $('saveInfo').textContent = '无法读取这个存档，请检查文件和版本。当前进度已保留。'; }
+  };
+  $('reset').onclick = () => {
+    if (confirm('要从头开始汉字方块世界吗？') && confirm('会清空游戏背包和建筑。确定重新开始？识字乐园进度不会改变。')) {
+      replaceState(C.fresh());
+    }
+  };
+  window.addEventListener('resize',() => { layout(); world(); });
+  new ResizeObserver(world).observe($('scenery'));
+  begin();
+  voices();
+  synth?.addEventListener('voiceschanged',voices);
+})();

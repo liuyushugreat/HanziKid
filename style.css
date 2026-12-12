@@ -67,6 +67,16 @@ body {
 
 .brand-text p { margin: 2px 0 0; color: var(--ink-soft); font-size: 13px; }
 
+.craft-link {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 5px 15px 5px 9px; border: 2px solid #19633c; border-radius: 12px;
+  font-weight: 900; font-size: 18px; color: white; text-shadow: 0 2px #267741;
+  background: linear-gradient(#7ed445, #36a83d); text-decoration: none;
+  box-shadow: inset 0 3px #c0f579, 0 4px #19633c;
+}
+.craft-link span { font-size: 14px; color: #fff394; }
+.craft-link:hover { filter: brightness(1.08); transform: translateY(-2px); }
+
 .progress-wrap { width: 300px; max-width: 100%; }
 
 .progress-label { font-size: 13px; color: var(--ink-soft); margin-bottom: 6px; }
