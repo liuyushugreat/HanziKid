@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="star-race.css">
   <link rel="stylesheet" href="snake.css">
   <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="mole.css">
   <link rel="stylesheet" href="pointer.css">
 </head>
 <body>
@@ -18,6 +19,8 @@
   <audio id="lessonVoice" src="lesson-voice.mp3" preload="auto"></audio>
   <audio id="raceVoice" src="race-voice.mp3" preload="metadata"></audio>
   <audio id="snakeVoice" src="snake-voice.mp3" preload="metadata"></audio>
+  <audio id="moleBeat" src="mole-beat.mp3" loop preload="metadata"></audio>
+  <audio id="moleVoice" src="mole-voice.mp3" preload="auto"></audio>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="home" viewBox="0 0 24 24"><path d="M2 11 12 2l10 9h-3v10h-5v-7h-4v7H5V11Z"/></symbol>
     <symbol id="gear" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 1h6l.6 3 2 .9 2.8-1.2 3 5-2.6 2v2.6l2.6 2-3 5-2.8-1.2-2 .9-.6 3H9l-.6-3-2-.9-2.8 1.2-3-5 2.6-2v-2.6l-2.6-2 3-5 2.8 1.2 2-.9ZM8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0"/></symbol>
@@ -201,6 +204,60 @@
       <button class="btn green" id="snakePlay"></button>
     </section>
   </dialog>
+  <dialog id="exam" aria-label="拼音打地鼠考试">
+    <div class="mole-bar">
+      <div id="moleScore" aria-label="答对进度"><span></span><b></b></div>
+      <strong>拼音<span>打地鼠</span></strong>
+      <div>
+        <button class="btn square" id="moleMusic" aria-label="背景音乐"></button>
+        <button class="btn square" id="molePause" aria-label="暂停">Ⅱ</button>
+      </div>
+    </div>
+    <div id="molePrompt">
+      <span>找一找，哪个字读</span><b id="molePy"></b><span>？</span>
+      <button class="btn square blue" id="moleListen" aria-label="听锤子上的读音"><svg><use href="#volume"/></svg></button>
+    </div>
+    <div id="moleField" aria-label="五个地鼠洞"></div>
+    <div id="moleTip" role="status"></div>
+    <div id="mallet" aria-hidden="true" hidden>
+      <div class="mallet-toy">
+        <i></i><b></b>
+        <svg viewBox="0 0 120 90" fill="none" stroke="#411451" stroke-width="4" stroke-linecap="round">
+          <path fill="#fff" d="M40 52C5 7 39-19 51 37L68 36C87-19 118 8 79 52Z"/>
+          <path stroke="#ff77ac" stroke-width="7" d="M34 16L43 39M88 16L76 39"/>
+          <path fill="#fff9eb" d="M18 72C7 19 110 14 102 72Z"/>
+          <g fill="#ff85ab" stroke="none">
+            <ellipse cx="30" cy="62" rx="8" ry="5"/><ellipse cx="91" cy="62" rx="8" ry="5"/>
+          </g>
+          <ellipse fill="#411451" cx="39" cy="52" rx="3" ry="5"/>
+          <path fill="none" d="M77 54Q81 46 87 54M52 59Q55 65 60 59Q65 65 68 59"/>
+          <g fill="white">
+            <rect x="13" y="66" width="23" height="18" rx="9"/>
+            <rect x="84" y="66" width="23" height="18" rx="9"/>
+          </g>
+        </svg>
+      </div>
+      <em></em>
+    </div>
+    <section id="moleCard" hidden>
+      <canvas data-sprite="hero"></canvas>
+      <h2></h2><p></p>
+      <button id="moleContinue" class="btn green"></button>
+    </section>
+    <template id="moleHole">
+      <button class="burrow">
+        <span class="mole-soil"></span>
+        <span class="mole-mask">
+          <span class="mole-pop">
+            <span class="mole-head"><i></i><i></i><em></em></span>
+            <span class="mole-cube"><i></i><b></b></span>
+            <span class="mole-paw"></span><span class="mole-paw"></span>
+          </span>
+        </span>
+        <span class="mole-rim"></span>
+      </button>
+    </template>
+  </dialog>
   <script src="data.js"></script>
   <script src="game-data-adapter.js"></script>
   <script src="game-core.js"></script>
@@ -213,6 +270,7 @@
   <script src="star-race.js"></script>
   <script src="snake-voice.js"></script>
   <script src="snake.js"></script>
+  <script src="mole.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

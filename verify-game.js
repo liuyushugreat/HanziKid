@@ -8,9 +8,36 @@ require('./lesson-voice.js');
 require('./race-voice.js');
 require('./snake-voice.js');
 require('./snake.js');
+require('./mole.js');
 assert(window.snakeVoiceClips.oops[1]>window.snakeVoiceClips.oops[0]);
 const C = window.Craft;
 const roundTrip = state => C.restore(JSON.stringify(state));
+function passExam(state) {
+  const {gate}=state.exam;
+  assert(C.examDue(state));
+  assert.equal(gate.words.length,5);
+  assert.equal(new Set(gate.words.map(w=>w.char)).size,5);
+  assert.equal(new Set(gate.words.map(w=>w.pinyin)).size,5);
+  const current=state.round;
+  C.start(state);
+  assert.equal(state.round,current);
+  assert(!C.move(state,0,0));
+  assert(!C.build(state,0,C.basicBrick(state)));
+  assert.equal(C.finishExam(state),null);
+  for (const [i,{char,pinyin}] of gate.words.entries()) {
+    assert(state.completed.some(id=>{
+      const s=C.sentences.get(id);
+      return s.chars.some((c,k)=>c===char && s.pinyin[k]===pinyin);
+    }));
+    assert(!C.hitMole(state,gate.words[(i+1)%5].char));
+    assert.equal(gate.score,i);
+    assert(C.hitMole(state,char));
+    assert(!C.hitMole(state,char));
+    assert.equal(roundTrip(state).exam.gate.score,i+1);
+  }
+  assert.deepEqual(C.finishExam(state),{to:gate.to,key:gate.key});
+  assert.equal(C.finishExam(state),null);
+}
 assert.equal(C.sentences.size, window.SENTENCE_GROUPS.flatMap(g => g.items).length);
 const lessonClips=[...Object.values(window.lessonReadings),...Object.values(window.lessonSentences)];
 let previousEnd=0;
@@ -29,7 +56,37 @@ for (const s of C.sentences.values()) {
     assert(snack && snack[0]<snack[2] && snack[2]<snack[1],`缺少贪吃蛇拼读或台词：${py}`);
   }
   assert.equal(s.punctuation[0]+s.chars.map((ch,i)=>ch+s.punctuation[i+1]).join(''),s.text);
+  const sample=C.fresh();
+  sample.completed=[s.id];
+  assert.equal(C.queueExam(sample,'home').words.length,5,`无法单句出题：${s.id}`);
 }
+
+// 新用户没有已学字，先拼完一句再考；从建造入口过关不重置两句累计。
+const novice=C.fresh();
+C.queueExam(novice,'home');
+assert(!C.examDue(novice));
+assert.equal(C.finishExam(novice),null);
+novice.round.order.forEach(i=>C.move(novice,i,i));
+assert.equal(novice.exam.gate.to,'home');
+assert.throws(()=>roundTrip({...novice,exam:{...novice.exam,gate:{...novice.exam.gate,score:6}}}));
+const incomplete=roundTrip(novice);
+incomplete.exam.gate.words.pop();
+assert.throws(()=>roundTrip(incomplete));
+passExam(novice);
+const migrated=roundTrip({...novice,exam:undefined});
+assert.equal(migrated.exam.first,novice.round.sentence);
+C.start(migrated);
+C.move(migrated,0,0);
+const partialRound=JSON.stringify(migrated.round);
+C.queueExam(migrated,'plans');
+passExam(migrated);
+assert.equal(JSON.stringify(migrated.round),partialRound);
+migrated.round.order.forEach(i=>C.move(migrated,i,i));
+assert.equal(migrated.exam.gate.to,'learn');
+const scheduled=migrated.exam.gate;
+assert.equal(C.queueExam(migrated,'home'),scheduled);
+assert.equal(scheduled.to,'home');
+passExam(migrated);
 
 let state = C.fresh();
 assert.equal(state.music,true);
@@ -80,6 +137,11 @@ for (let n=1;n<=20;n++) {
   assert.equal(racer.race.pending,n%10===5);
   assert.equal(racer.snake.pending,n%10===0);
   assert.equal(racer.snake.queue.length,n%10);
+  assert.equal(C.examDue(racer),n%2===0);
+  if (C.examDue(racer)) {
+    assert(racer.exam.gate.words.every(w=>history.slice(-2).flat().includes(w.char)));
+    passExam(racer);
+  }
   if (n===13) {
     const migrated=roundTrip({...racer,snake:undefined});
     assert.deepEqual(migrated.snake.queue,racer.completed.slice(10));
@@ -167,6 +229,8 @@ for (let i=1;i<=C.sentences.size;i++) {
   assert(!C.move(state,0,0));
   assert.deepEqual(state,settled);
   state = settled;
+  assert.equal(C.examDue(state),i%2===0);
+  if (C.examDue(state)) passExam(state);
   C.start(state);
   for (let n=0;n<3;n++) assert(C.usePower(state));
   assert(!state.power);
@@ -238,9 +302,11 @@ while(revision.length<10) {
   C.start(state);
   revision.push(state.round.sentence);
   state.round.order.forEach(id=>C.move(state,id,id));
+  assert.equal(C.examDue(state),revision.length%2===0);
+  if (C.examDue(state)) passExam(state);
 }
 assert.deepEqual(roundTrip(state).snake.batch,revision);
 assert(state.snake.pending && !state.race.pending);
 assert.equal(state.completed.length,C.sentences.size);
 assert.deepEqual(state.claimed,[5,10,20,30]);
-console.log(`通过：${state.completed.length} 句，${growth} 个字，拼装、成长、保底、能力、建造、飞车、贪吃蛇、复习和存档。`);
+console.log(`通过：${state.completed.length} 句，${growth} 个字，拼装、成长、保底、能力、建造、打地鼠考试、飞车、贪吃蛇、复习和存档。`);

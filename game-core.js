@@ -14,7 +14,7 @@ window.Craft = (() => {
     ],
     powers: ['磁力吸附', '回声之耳', '影子提示', '拼音之光', '伙伴帮助'],
     blocks: ['草地砖', '木头砖', '石头砖', '星星砖', '彩虹砖', '月光砖', '钻石砖', '太阳砖', '神秘晶石'],
-    columns: 9, rows: 5, height: 6, dragonSunlight: 10, raceSize: 5, snakeSize: 10
+    columns: 9, rows: 5, height: 6, dragonSunlight: 10, raceSize: 5, snakeSize: 10, examSize: 5
   };
   const pick = items => items[Math.floor(Math.random() * items.length)];
   const stage = state => rules.stages.filter(x => x.min <= state.completed.length).length - 1;
@@ -44,7 +44,7 @@ window.Craft = (() => {
   const unlocked = (state,key) => Boolean(planFor(key)) && state.completed.some(id=>id.includes(key));
   function requestPlan(state,key) {
     const plan=planFor(key);
-    if (!plan?.lesson || unlocked(state,key)) return false;
+    if (examDue(state) || !plan?.lesson || unlocked(state,key)) return false;
     if (active(state) && target(state).chars.includes(key)) {
       state.nextPlan=null;
       state.round.wish=key;
@@ -59,7 +59,7 @@ window.Craft = (() => {
   }
 
   function start(state) {
-    if (active(state) || !sentences.size) return;
+    if (examDue(state) || active(state) || !sentences.size) return;
     const done = new Set(state.completed);
     const all = [...sentences.values()];
     let pool = all.filter(s => !done.has(s.id));
@@ -146,20 +146,66 @@ window.Craft = (() => {
     state.race.pending=false;
   }
   function snakeMenu(state) {
+    return reviewWords(state.snake.batch,6);
+  }
+  function distinctReading(menu,item) {
+    return !menu.some(q=>q.char===item.char || readings.get(q.char).has(item.pinyin) ||
+      readings.get(item.char).has(q.pinyin));
+  }
+  function reviewWords(ids,limit) {
     const pool=[];
-    for (const id of state.snake.batch) {
+    for (const id of ids) {
       const sentence=sentences.get(id);
       sentence?.chars.forEach((char,i)=>pool.push({char,pinyin:sentence.pinyin[i]}));
     }
     const menu=[];
-    while (pool.length && menu.length<6) {
+    while (pool.length && menu.length<limit) {
       const item=pool.splice(Math.floor(Math.random()*pool.length),1)[0];
       // 任选一块作为目标时，盘面上都只能有一个正确答案。
-      if (menu.some(q=>q.char===item.char || readings.get(q.char).has(item.pinyin) ||
-        readings.get(item.char).has(q.pinyin))) continue;
-      menu.push(item);
+      if (distinctReading(menu,item)) menu.push(item);
     }
     return menu;
+  }
+  // 每两句的考试和建造前的考试共用一道门。建造不改变下一次两句复习的进度。
+  function newExam(history=[]) {
+    return {first:history.length%2 ? history.at(-1) : null,gate:null};
+  }
+  function examDue(state) {
+    return Boolean(state.exam.gate?.words.length);
+  }
+  function queueExam(state,to='learn',key=null,ids=state.completed) {
+    let gate=state.exam.gate;
+    if (!gate) gate=state.exam.gate={words:[],score:0,to,key};
+    // 同时点了建造和触发复习时只考一场，不刷新题目和已取得的星星。
+    if (to!=='learn') Object.assign(gate,{to,key});
+    if (!gate.words.length) {
+      gate.words=reviewWords(ids,rules.examSize);
+      if (gate.words.length<rules.examSize) gate.words=reviewWords(state.completed,rules.examSize);
+    }
+    return gate;
+  }
+  function collectExam(state) {
+    const exam=state.exam,id=state.round.sentence;
+    if (exam.first!==null) {
+      queueExam(state,'learn',null,[exam.first,id]);
+      exam.first=null;
+    } else {
+      exam.first=id;
+      // 第一次拼句前点了建造：等有了已学字再出题。
+      if (exam.gate) queueExam(state);
+    }
+  }
+  function hitMole(state,char) {
+    const gate=state.exam.gate;
+    if (!gate || gate.score>=gate.words.length || gate.words[gate.score].char!==char) return false;
+    gate.score++;
+    return true;
+  }
+  function finishExam(state) {
+    const gate=state.exam.gate;
+    if (!examDue(state) || gate.score!==gate.words.length) return null;
+    state.exam.gate=null;
+    return {to:gate.to,key:gate.key};
   }
   function finishSnake(state) {
     const snake=state.snake;
@@ -175,7 +221,7 @@ window.Craft = (() => {
       power: null, inventory: rules.blocks.map(() => 0), misses: 0, claimed: [],
       music: true, sound: true, speech: true, pet: null,
       land: Array.from({length:rules.columns*rules.rows},()=>[]), lit:[], nextPlan:null,
-      round: null, lastSettled: null, race: newRace(), snake: newSnake()
+      round: null, lastSettled: null, race: newRace(), snake: newSnake(), exam:newExam()
     };
     start(state);
     return state;
@@ -203,6 +249,7 @@ window.Craft = (() => {
     const wishIndex=reward.plans.indexOf(round.wish);
     if (wishIndex>0) reward.plans.unshift(...reward.plans.splice(wishIndex,1));
     if (first) state.completed.push(round.sentence);
+    collectExam(state);
     if (first || rules.rewardRepeats) {
       state.hunger = Math.min(rules.maxHunger, state.hunger + rules.restore);
       for (let i = 0; i < rules.ordinary; i++) reward.blocks.push(pick([0, 1, 2]));
@@ -224,7 +271,7 @@ window.Craft = (() => {
 
   // slot=null 代表主动退回托盘。匹配通过之前绝不修改已放好的格子。
   function move(state, id, slot) {
-    if (!active(state)) return false;
+    if (examDue(state) || !active(state)) return false;
     const {slots, credited, order} = state.round;
     const {chars} = target(state);
     const from = slots.indexOf(id);
@@ -256,7 +303,7 @@ window.Craft = (() => {
   }
 
   function usePower(state) {
-    if (!active(state) || !state.power) return;
+    if (examDue(state) || !active(state) || !state.power) return;
     const {name} = state.power;
     if (--state.power.charges === 0) state.power = null;
     return name;
@@ -268,7 +315,7 @@ window.Craft = (() => {
   const basicBrick = state => [0,1,2].sort((a,b)=>state.inventory[b]-state.inventory[a]).find(i=>state.inventory[i]>0);
   function build(state,cell,id,key=null) {
     const pile=state.land[cell];
-    if (!count(cell) || !pile) return false;
+    if (examDue(state) || !count(cell) || !pile) return false;
     if (id===null) {
       if (!pile.length) return false;
       state.inventory[pile.pop().id]++;
@@ -364,6 +411,19 @@ window.Craft = (() => {
       (snakePrize===null || (batch.length && [6,7,8].includes(snakePrize))) &&
       typeof snakePending==='boolean' && (!snakePending || (batch.length && !queue.length && snakePrize===null && !s.race.pending)));
     if (batch.length && !batch.some(id=>sentences.has(id))) s.snake=newSnake(queue);
+    if (s.exam===undefined) s.exam=newExam(s.snake.queue);
+    const {first,gate}=s.exam;
+    check(first===null || s.completed.includes(first));
+    if (gate!==null) {
+      const {to,key,words,score}=gate;
+      check(['learn','home','plans'].includes(to) && (key===null || (to==='plans' && unlocked(s,key))));
+      check(Array.isArray(words) && count(score) && score<=words.length);
+      check(words.length===rules.examSize || (!words.length && to!=='learn' && !s.completed.length));
+      check(words.every((item,i)=>s.completed.some(id=>{
+        const line=sentences.get(id);
+        return line?.chars.some((ch,k)=>ch===item.char && line.pinyin[k]===item.pinyin);
+      }) && distinctReading(words.slice(0,i),item)));
+    }
     // 未记录原句读音的旧存档优先从已完成的句子恢复；不清空学习和建造进度。
     const learnedReadings = new Map();
     for (const id of s.completed) {
@@ -386,6 +446,7 @@ window.Craft = (() => {
     check(r.wish===null || (planFor(r.wish) && r.sentence.includes(r.wish)));
     if (!sentences.has(r.sentence)) {
       s.round = null;
+      s.exam.gate=null;
       start(s);
       return s;
     }
@@ -408,5 +469,6 @@ window.Craft = (() => {
   }
   return {key, rules, sentences, target, start, fresh, restore, move, raceQuestions, finishRace,
     snakeMenu, finishSnake, usePower, build, stage, level, pets, active,
-    plans, planFor, unlocked, requestPlan, basicBrick, homeQuestion, lightPlan};
+    plans, planFor, unlocked, requestPlan, basicBrick, homeQuestion, lightPlan,
+    examDue, queueExam, hitMole, finishExam};
 })();

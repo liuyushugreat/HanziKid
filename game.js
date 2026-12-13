@@ -54,48 +54,48 @@
   document.querySelectorAll('[data-sprite]').forEach(c => art.sprite(c, c.dataset.sprite));
 
   // 背景音乐与方块音效、朗读各自独立。页面只维护一个循环播放器。
-  const race = $('race'), snake = $('snake'), builder = $('builder');
-  const pendingGame = () => state.snake.pending || state.race.pending;
+  const race = $('race'), snake = $('snake'), builder = $('builder'), exam = $('exam');
+  const pendingGame = () => C.examDue(state) || state.snake.pending || state.race.pending;
   let music = $('meadow');
   const raceMusic = $('raceMusic'), snakeMusic = $('snakeMusic'), homeMusic=$('homeMusic');
-  const musicButton = $('music');
-  raceMusic.append(musicButton.firstElementChild.cloneNode(true));
-  snakeMusic.append(musicButton.firstElementChild.cloneNode(true));
-  homeMusic.append(musicButton.firstElementChild.cloneNode(true));
+  const musicButton = $('music'), moleMusic=$('moleMusic');
+  const musicButtons = [musicButton,raceMusic,snakeMusic,homeMusic,moleMusic];
+  for (const btn of musicButtons.slice(1)) btn.append(musicButton.firstElementChild.cloneNode(true));
   const cheers = ['耶！你真棒！', '太厉害啦！', '哇！胜利啦！'];
   let cheer = null;
   function duckMusic(quiet) {
-    music.volume = quiet ? .055 : race.open ? .32 : .23;
+    music.volume = quiet ? .055 : race.open || exam.open ? .32 : .23;
   }
   function syncMusic() {
-    const track = race.open ? $('turbo') : $('meadow');
+    const track = exam.open ? $('moleBeat') : race.open ? $('turbo') : $('meadow');
     if (music !== track) {
       music.pause();
       music = track;
       duckMusic(false);
     }
-    for (const btn of [musicButton,raceMusic,snakeMusic,homeMusic]) {
+    for (const btn of musicButtons) {
       btn.setAttribute('aria-pressed',String(state.music));
       btn.title = state.music ? '关闭背景音乐' : '打开背景音乐';
     }
-    if (!state.music || document.hidden || race.dataset.mode==='paused' || snake.dataset.mode==='paused' || (panel.open && !$('options').hidden)) {
+    if (!state.music || document.hidden || exam.dataset.mode==='paused' || race.dataset.mode==='paused' ||
+        snake.dataset.mode==='paused' || (panel.open && !$('options').hidden)) {
       music.pause();
     } else if (music.paused) {
-      const btn = race.open ? raceMusic : snake.open ? snakeMusic : builder.open ? homeMusic : musicButton;
+      const btn = exam.open ? moleMusic : race.open ? raceMusic : snake.open ? snakeMusic : builder.open ? homeMusic : musicButton;
       music.play().catch(error => {
         if (error.name === 'NotAllowedError') btn.title = '点一下游戏画面开始播放音乐';
         if (error.name === 'NotSupportedError') btn.title = '无法播放背景音乐';
       });
     }
   }
-  homeMusic.onclick = snakeMusic.onclick = raceMusic.onclick = musicButton.onclick = () => {
+  for (const btn of musicButtons) btn.onclick = () => {
     state.music = !state.music;
     save();
     syncMusic();
   };
   // 浏览器可能禁止有声自动播放；在首次有效操作时再试，触屏在抬手时才获得许可。
   function unlockMusic(event) {
-    if (music.paused && state.music && !event.target.closest('#music,#raceMusic,#snakeMusic,#homeMusic')) syncMusic();
+    if (music.paused && state.music && !musicButtons.includes(event.target.closest('button'))) syncMusic();
   }
   document.addEventListener('pointerup',unlockMusic,true);
   document.addEventListener('keydown',unlockMusic,true);
@@ -344,7 +344,8 @@
     const fed=state.snake.pending ? rules.snakeSize : state.snake.queue.length;
     $('snakeFuel').textContent=`${fed}/${rules.snakeSize}句`;
     $('snakeGate').title=state.snake.batch.length ? '用上组十句话喂小蛇' : `再拼 ${rules.snakeSize-fed} 句话解锁贪吃蛇`;
-    $('next').textContent = state.snake.pending ? '去喂小蛇 ▶' : state.race.pending ? '去搭火箭 ▶' :
+    $('next').textContent = C.examDue(state) ? '打地鼠 ▶' :
+      state.snake.pending ? '去喂小蛇 ▶' : state.race.pending ? '去搭火箭 ▶' :
       state.nextPlan ? `学「${state.nextPlan}」▶` : '下一句 ▶';
     $('raceGate').title = left ? `再拼 ${left} 句话开启新赛道` : '五句话拼好啦，去搭火箭吧！';
     $('raceFromBuild').textContent = '星轨飞车 ▶';
@@ -697,7 +698,8 @@
   // 暂停、世界地图、方块背包与建造
   let bonusTimer;
   function enterBonus() {
-    if (state.snake.pending) enterSnake();
+    if (C.examDue(state)) openExam();
+    else if (state.snake.pending) enterSnake();
     else enterRace();
   }
   function scheduleBonus() {
@@ -705,7 +707,7 @@
     const deadline = performance.now()+10000;
     // 等胜利配音和整句朗读结束后再进入本轮小游戏。
     function launch() {
-      if (!pendingGame() || panel.open || race.open || snake.open || builder.open || document.hidden) return;
+      if (!pendingGame() || panel.open || race.open || snake.open || builder.open || exam.open || document.hidden) return;
       if (activeClip===lessonVoice || ((cheer || synth?.speaking) && performance.now()<deadline)) {
         bonusTimer=setTimeout(launch,200);
         return;
@@ -757,6 +759,7 @@
     enterGame(flight);
   }
   function enterGame(game) {
+    if (C.examDue(state)) return openExam();
     clearTimeout(bonusTimer);
     clearDrag();
     select(null);
@@ -784,7 +787,7 @@
   panel.onclose = () => {
     world();
     syncMusic();
-    if (!builder.open && pendingGame()) scheduleBonus();
+    if (!builder.open && !exam.open && pendingGame()) scheduleBonus();
   };
   $('map').onclick = () => {
     $('stages').replaceChildren();
@@ -838,12 +841,50 @@
       else if (playing()) readSentence();
     }
   });
-  function enterHome(plans=false,key) {
+  const moleGame=window.createMoleExam({
+    syncMusic, silence, sound,
+    voice({clip,text},done) {
+      playClip($('moleVoice'),clip,text,done);
+    },
+    listen({char,pinyin}) {
+      playClip(lessonVoice,window.lessonReadings?.[pinyin],char,()=>{});
+    },
+    hit(char) {
+      const matched=C.hitMole(state,char);
+      if (matched) save();
+      return matched;
+    },
+    leave() {
+      const passed=C.finishExam(state);
+      syncMusic();
+      if (!passed) {
+        if (C.examDue(state)) return openExam();
+        bubble('先拼好第一句，就能考地鼠啦！',3500);
+        return;
+      }
+      save();
+      stats();
+      if (passed.to!=='learn') home.open(state,passed.to==='plans',passed.key);
+      else if (pendingGame()) enterBonus();
+      else {
+        C.start(state);
+        begin();
+      }
+    }
+  });
+  function openExam() {
+    if (exam.open) return;
     clearTimeout(bonusTimer);
     clearDrag();
+    select(null);
     silence();
     if (panel.open) panel.close();
-    home.open(state,plans,key);
+    moleGame.open(state.exam.gate,state.speech);
+  }
+  function enterHome(plans=false,key=null) {
+    C.queueExam(state,plans?'plans':'home',key);
+    save();
+    openExam();
   }
   $('build').onclick = $('goBuild').onclick = () => enterHome();
   $('bagPlans').onclick=()=>enterHome(true);
