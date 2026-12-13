@@ -849,6 +849,14 @@
     listen({char,pinyin}) {
       playClip(lessonVoice,window.lessonReadings?.[pinyin],char,()=>{});
     },
+    spell({char,pinyin},done) {
+      if (!state.speech) return done();
+      const player=$('snakeVoice'),clip=window.snakeVoiceClips?.[pinyin];
+      if (!clip || player.error) return playClip(lessonVoice,window.lessonReadings?.[pinyin],char,done);
+      // 只取拼读，在后续台词前的静音区停下，给播放器的轮询留出余量。
+      const [start,,phraseStart]=clip;
+      playClip(player,[start,phraseStart-.07],char,done);
+    },
     hit(char) {
       const matched=C.hitMole(state,char);
       if (matched) save();

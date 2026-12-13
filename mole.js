@@ -1,5 +1,5 @@
 'use strict';
-window.createMoleExam=function({syncMusic,silence,sound,voice,listen,hit,leave}) {
+window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,hit,leave}) {
   const $=id=>document.getElementById(id);
   const dialog=$('exam'),field=$('moleField'),hammer=$('mallet'),card=$('moleCard');
   const toy=hammer.querySelector('.mallet-toy');
@@ -18,7 +18,7 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,hit,leave})
     win:{text:'胜利啦！',clip:[2.783,3.548],min:930},
     miss:{text:'错啦，你吃粑粑！',clip:[3.773,5.376],min:950}
   };
-  let gate,target,mode,resumeMode,timer,hammerTimer,attempts,chosen,hasVoice;
+  let gate,target,mode,resumeMode,timer,hammerTimer,attempts,chosen,matched,hasVoice;
 
   function setMode(next) {
     mode=dialog.dataset.mode=next;
@@ -75,16 +75,25 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,hit,leave})
       timer=setTimeout(()=>{
         if (mode!==name) return;
         if (name==='ouch') return line('win');
-        if (name==='win') {
-          if (gate.score===gate.words.length) return done();
-          question();
-        }
-        if (name==='miss') {
-          chosen.classList.remove('miss');
-          if (attempts>=2) holes.find(h=>h.getAttribute('aria-label')===target.char).classList.add('help');
-        }
-        play();
+        if (name==='start') return play();
+        spellTarget();
       },Math.max(0,lines[name].min-(performance.now()-start)));
+    });
+  }
+  function spellTarget() {
+    // 命中时分数已更新；正误都读这一锤的目标，读完才换题或允许重试。
+    setMode('spell');
+    tip.textContent=`跟我拼一拼：${target.pinyin}`;
+    spell(target,()=>{
+      if (mode!=='spell') return;
+      if (matched) {
+        if (gate.score===gate.words.length) return done();
+        question();
+      } else {
+        chosen.classList.remove('miss');
+        if (attempts>=2) holes.find(h=>h.getAttribute('aria-label')===target.char).classList.add('help');
+      }
+      play();
     });
   }
   function done() {
@@ -110,7 +119,8 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,hit,leave})
         {rotate:'0deg',translate:'0 0'}],{duration:280});
     }
     silence();
-    if (hit(char)) {
+    matched=hit(char);
+    if (matched) {
       hole.classList.remove('help');
       hole.classList.add('hit');
       sound([290,493]);
@@ -181,6 +191,7 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,hit,leave})
     if (mode==='first') return;
     if (mode==='paused') {
       if (resumeMode==='play') play();
+      else if (resumeMode==='spell') spellTarget();
       else if (resumeMode==='won') done();
       else line(resumeMode);
     } else {
