@@ -102,7 +102,7 @@
       btn.title = state.music ? '关闭背景音乐' : '打开背景音乐';
     }
     if (echo.busy() || !state.music || document.hidden || exam.dataset.mode==='paused' || race.dataset.mode==='paused' ||
-        snake.dataset.mode==='paused' || (panel.open && !$('options').hidden)) {
+        snake.dataset.mode==='paused' || maze.dataset.mode==='paused' || (panel.open && (builder.open || !$('options').hidden))) {
       music.pause();
     } else if (music.paused) {
       const btn = maze.open ? $('mazeMusic') : exam.open ? moleMusic : race.open ? raceMusic : snake.open ? snakeMusic : builder.open ? homeMusic : musicButton;
@@ -124,21 +124,16 @@
   document.addEventListener('pointerup',unlockMusic,true);
   document.addEventListener('keydown',unlockMusic,true);
   document.addEventListener('visibilitychange',() => {
-    if (document.hidden) {
-      stopSpeech();
-      if (builder.open) stopClip();
-    }
+    if (document.hidden) stopSpeech();
     else if (pendingGame()) scheduleBonus();
     syncMusic();
   });
   window.addEventListener('pageshow',syncMusic);
   duckMusic(false);
 
-  // 只选系统标记为本机服务的中文声音，禁止自动回退到在线合成。
-  const synth = window.speechSynthesis;
   const lessonVoice = $('lessonVoice');
   let voiceCheck, activeClip;
-  let voice = null, speechId = 0, audio, speechTimer;
+  let speaking = false, speechId = 0, audio;
   function sound(notes) {
     if (!state.sound || !window.AudioContext) return;
     try {
@@ -172,59 +167,38 @@
   }
   function stopSpeech() {
     speechId++;
-    clearTimeout(speechTimer);
-    if (activeClip === lessonVoice) stopClip();
+    if (speaking) window.HanziTalk?.stop?.();
+    speaking = false;
+    stopClip();
     if (cheer) {
       cheer.onended = null;
       cheer.pause();
       cheer = null;
     }
-    synth?.cancel();
-    duckMusic(false);
   }
-  const canSpeak = () => state.speech && voice;
-  function speak(text, rate = .78) {
-    if (!canSpeak()) return;
+  // 停止、换题或进入跟读后，过期的合成结果不能再启动备用录音或推进上一题。
+  async function speak(text, fallback, done=()=>{}) {
     stopSpeech();
+    if (!state.speech) return done();
     const id = speechId;
-    const fallback = () => {
-      if (speechId !== id) return;
-      stopSpeech();
-      voice = null;
-      if (playing()) bubble(target().text, 8000);
-    };
+    let ok=false;
+    speaking = true;
+    duckMusic(true);
     try {
-      const line = new SpeechSynthesisUtterance(text);
-      line.voice = voice;
-      line.lang = voice.lang;
-      line.rate = rate;
-      line.pitch = 1.06;
-      line.onstart = () => {
-        if (id !== speechId) return;
-        clearTimeout(speechTimer);
-        duckMusic(true);
-      };
-      line.onend = () => {
-        if (id !== speechId) return;
-        clearTimeout(speechTimer);
-        duckMusic(false);
-      };
-      line.onerror = e => {
-        if (id !== speechId) return;
-        if (e.error === 'not-allowed') {
-          clearTimeout(speechTimer);
-          duckMusic(false);
-          bubble('点蓝色按钮，听我读！');
-        } else fallback();
-      };
-      speechTimer = setTimeout(fallback, 3500);
-      synth.speak(line);
-    } catch { fallback(); }
+      ok = await window.HanziTalk?.say(text);
+    } catch { /* 合成服务离线时使用内置配音 */ }
+    if (id !== speechId) return;
+    speaking = false;
+    duckMusic(false);
+    if (!ok && fallback) return fallback();
+    done();
   }
   function victoryVoice(index) {
-    stopSpeech();
-    if (!state.speech) return;
+    speak(cheers[index],()=>playCheer(index),()=>readSentence());
+  }
+  function playCheer(index) {
     const clip = new Audio(`cheer-${index+1}.mp3`);
+    window.HanziTalk?.watch(clip);
     cheer = clip;
     duckMusic(true);
     // 先欢呼再读句子；切题、暂停、点字时，取消旧回调，避免两路声音抢读。
@@ -246,14 +220,19 @@
     duckMusic(false);
   }
   function readAnswer({char,pinyin}, done) {
-    playClip($('raceVoice'),window.raceVoiceClips?.[pinyin],`答对了！这是${char}字。`,done);
+    speak(`答对了！这是${char}字。`,()=>playClip($('raceVoice'),window.raceVoiceClips?.[pinyin],done),
+      ()=>spell(pinyin,done));
   }
-  function playClip(player,clip,text,done,phrase,rate=1) {
-    stopClip();
+  function spell(pinyin,done) {
+    const clip=window.snakeVoiceClips?.[pinyin];
+    if (!clip || $('snakeVoice').error) return playClip(lessonVoice,window.lessonReadings?.[pinyin],done);
+    playClip($('snakeVoice'),[clip[0],clip[2]-.07],done);
+  }
+  function playClip(player,clip,done,phrase,rate=1) {
+    stopSpeech();
     const fallback=()=>{
       phrase?.();
-      if (canSpeak()) speak(text,.78*rate);
-      else if (player===lessonVoice && state.speech) bubble('请检查游戏配音文件',3500);
+      if (player===lessonVoice && state.speech) bubble('请检查游戏配音文件',3500);
       done();
     };
     if (!state.speech || !clip || player.error) return fallback();
@@ -292,27 +271,26 @@
     else player.onloadedmetadata = play;
   }
   function readSentence(rate=1) {
-    stopSpeech();
-    if (!state.speech) return;
     const {text}=target();
-    playClip(lessonVoice,window.lessonSentences?.[text],text,()=>{},null,rate);
+    const recorded=()=>playClip(lessonVoice,window.lessonSentences?.[text],()=>{},null,rate);
+    if (rate!==1) return recorded();
+    speak(text,recorded);
+  }
+  function readWord({char,pinyin},done=()=>{}) {
+    const recorded=()=>playClip(lessonVoice,window.lessonReadings?.[pinyin],done);
+    // 单字用带调示范，不让合成器猜多音字，也不用等它为每次点选重新推理。
+    if (window.lessonReadings?.[pinyin]) return recorded();
+    speak(char,recorded,done);
   }
   function readSlot(slot,done=()=>{}) {
-    stopSpeech();
-    if (!state.speech) return done();
     const {chars,pinyin}=target();
-    // 同一汉字在不同位置可能变调或读轻声，以格子上方的拼音为准。
-    playClip(lessonVoice,window.lessonReadings?.[pinyin[slot]],chars[slot],done);
-  }
-  function voices() {
-    const list = synth?.getVoices().filter(v => v.localService && /^zh(?:[-_]|$)/i.test(v.lang)) || [];
-    voice = list.find(v => /^zh[-_]CN/i.test(v.lang)) || list[0] || null;
+    readWord({char:chars[slot],pinyin:pinyin[slot]},done);
   }
   $('listen').onclick = () => {
     if (state.speech) readSentence();
     else bubble('请在设置中开启中文朗读',3500);
   };
-  window.addEventListener('pagehide',() => { stopSpeech(); stopClip(); music.pause(); });
+  window.addEventListener('pagehide',() => { stopSpeech(); music.pause(); });
 
   // 缓存低分辨率字形。不能使用画布时保留可读的浏览器文本。
   const glyphs = new Map();
@@ -405,7 +383,7 @@
         '拼好啦！去建造吧！';
     }
     $('bubble').textContent = text || (selected !== null ? '再点一下空格吧！' :
-      state.round.slots.every(id => id === null) ? '把字块拖进空格吧！' : '点我帮你找下一个字！');
+      state.round.slots.every(id => id === null) ? '读出字块，或把它拖进空格吧！' : '说“提示”，或点我找下一个字！');
     if (duration) messageTimer = setTimeout(() => bubble(),duration);
   }
   function hop(action = 'hop') {
@@ -754,7 +732,7 @@
     // 等胜利配音和整句朗读结束后再进入本轮小游戏。
     function launch() {
       if (!pendingGame() || panel.open || race.open || snake.open || builder.open || exam.open || maze.open || echo.busy() || document.hidden) return;
-      if (activeClip===lessonVoice || ((cheer || synth?.speaking) && performance.now()<deadline)) {
+      if (activeClip===lessonVoice || ((cheer || speaking) && performance.now()<deadline)) {
         bonusTimer=setTimeout(launch,200);
         return;
       }
@@ -762,7 +740,7 @@
     }
     bonusTimer=setTimeout(launch,1800);
   }
-  function silence() { stopClip(); stopSpeech(); }
+  function silence() { stopSpeech(); }
   function leaveBonus(build) {
     syncMusic();
     if (build) $('build').click();
@@ -772,7 +750,7 @@
     }
   }
   const flight = window.createStarRace({
-    sound, syncMusic, readAnswer, silence, check, exit:leaveBonus,
+    sound, syncMusic, readAnswer, readWord, silence, check, exit:leaveBonus,
     questions: () => C.raceQuestions(state),
     finish() {
       const prize = C.finishRace(state);
@@ -781,10 +759,16 @@
     }
   });
   const orchard = window.createSnake({
-    sound, syncMusic, silence, check, exit:leaveBonus,
+    sound, syncMusic, silence, readWord, check, exit:leaveBonus,
     menu:()=>C.snakeMenu(state),
     say(key,text,phrase,done) {
-      playClip($('snakeVoice'),window.snakeVoiceClips?.[key],text,done,phrase);
+      const line=()=>{
+        phrase();
+        const clip=window.snakeVoiceClips?.[key];
+        speak(text,()=>playClip($('snakeVoice'),clip && [clip[2],clip[1]],done),done);
+      };
+      if (key) spell(key,line);
+      else line();
     },
     finish() {
       const prize=C.finishSnake(state);
@@ -793,14 +777,17 @@
     }
   });
   function enterSnake() {
-    if (!state.snake.batch.length) return bubble($('snakeGate').title,3000);
+    if (!state.snake.batch.length) {
+      bubble($('snakeGate').title,3000);
+      return speak($('snakeGate').title);
+    }
     enterGame(orchard);
   }
   $('snakeGate').onclick=enterSnake;
   function enterRace() {
     if (!state.race.letters.length) {
       bubble($('raceGate').title,3000);
-      return;
+      return speak($('raceGate').title);
     }
     enterGame(flight);
   }
@@ -876,7 +863,18 @@
     show('collection','我的背包');
   };
   const home=window.createHome({
-    save, sound, readAnswer, silence, speak, syncMusic, check, enterMaze,
+    save, sound, readAnswer, readWord, silence, speak, syncMusic, check, enterMaze,
+    pause() {
+      if (!$('homeRest')) {
+        const rest=el('section','');
+        rest.id='homeRest';
+        const resume=el('button','btn green','继续玩 ▶');
+        resume.onclick=()=>panel.close();
+        rest.append(resume);
+        panel.append(rest);
+      }
+      show('homeRest','家园休息一下');
+    },
     leave(key) {
       world();
       if (race.open || snake.open) return;
@@ -890,18 +888,11 @@
   const moleGame=window.createMoleExam({
     syncMusic, silence, sound, check,
     voice({clip,text},done) {
-      playClip($('moleVoice'),clip,text,done);
+      speak(text,()=>playClip($('moleVoice'),clip,done),done);
     },
-    listen({char,pinyin}) {
-      playClip(lessonVoice,window.lessonReadings?.[pinyin],char,()=>{});
-    },
-    spell({char,pinyin},done) {
-      if (!state.speech) return done();
-      const player=$('snakeVoice'),clip=window.snakeVoiceClips?.[pinyin];
-      if (!clip || player.error) return playClip(lessonVoice,window.lessonReadings?.[pinyin],char,done);
-      // 只取拼读，在后续台词前的静音区停下，给播放器的轮询留出余量。
-      const [start,,phraseStart]=clip;
-      playClip(player,[start,phraseStart-.07],char,done);
+    listen:readWord,
+    spell({pinyin},done) {
+      spell(pinyin,done);
     },
     hit(char) {
       const matched=C.hitMole(state,char);
@@ -987,7 +978,129 @@
   };
   window.addEventListener('resize',() => { layout(); world(); });
   new ResizeObserver(world).observe($('scenery'));
-  voices();
+
+  // 仅允许本课、当前选项里的字。听写成同音字时，必须声调相同且只命中一个字。
+  const readings = new Map();
+  for (const line of C.sentences.values()) line.chars.forEach((ch,i)=>{
+    if (!readings.has(ch)) readings.set(ch,new Set());
+    readings.get(ch).add(line.pinyin[i]);
+  });
+  function command(text,heard) {
+    const raw=(text || heard?.text || heard?.han || '').normalize('NFKC').replace(/[\s\p{P}]/gu,'');
+    const name=raw.replace(/^(?:请帮我|帮我|请|我想要|我想|我要)(?=.{2})/,'');
+    const answer=name.replace(/^(?:我选|选择|选|敲|打|吃掉|吃|点|答案是|是)(?=.)/,'');
+    const pos=answer.replace(/^(?:向|往|最)/,'').replace(/(?:边|面|角|方|手边)?(?:走|转|的)?(?:那个|这个|一个|那只|地鼠|字)?$/,'');
+    const direction={上:'up',下:'down',左:'left',右:'right'}[pos];
+    const py=heard?.pinyin;
+    function match(chars) {
+      for (const word of [raw,answer,answer.replace(/字$/,'')]) {
+        const i=chars.indexOf(word);
+        if (i>=0) return i;
+      }
+      if (!/^\p{Script=Han}$/u.test(raw) || !Array.isArray(py) || py.length!==1) return -1;
+      const matches=[...new Set(chars)].filter(ch=>readings.get(ch)?.has(py[0]));
+      return matches.length===1 ? chars.indexOf(matches[0]) : -1;
+    }
+    function choose(chars,positions=['左','中','右']) {
+      const i=match(chars);
+      if (i>=0) return i;
+      const ordinal=answer.match(/^(?:第)?([一二三四五六七八九1-9])(?:个|号|只|个字|条道)?$/);
+      if (ordinal) {
+        const n=Number(ordinal[1]) || '一二三四五六七八九'.indexOf(ordinal[1])+1;
+        return n<=chars.length ? n-1 : -1;
+      }
+      if (!pos) return -1;
+      const side=pos.replace('中间','中').replace('上左','左上').replace('上右','右上').replace('下左','左下').replace('下右','右下');
+      const index=positions.indexOf(side);
+      return index<chars.length ? index : -1;
+    }
+    return {
+      raw,name,answer,match,choose,direction,
+      back:/^(?:退出(?:游戏)?|返回(?:游戏|主界面)?|回去|回到?拼字|回去拼字|关闭|不玩了)$/.test(name),
+      pause:/^(?:暂停(?:游戏)?|休息一下|停一下)$/.test(name),
+      resume:/^(?:继续(?:游戏|玩|考试)?|恢复游戏|接着玩)$/.test(name),
+      replay:/^(?:再来一次|再玩一次|再来一局|再玩一局|重玩)$/.test(name),
+      listen:/^(?:再读一遍|再听一遍|听一听|读一读|读一下|读这个字|提示)$/.test(name),
+      build:/^(?:去|打开)?(?:建造|家园|盖房子|建造家园)$/.test(name),
+      maze:/^(?:去|玩|进入)?(?:魔法汉字)?迷宫$/.test(name),
+      race:/^(?:去|玩|进入)?(?:星轨)?飞车$/.test(name)
+    };
+  }
+  async function placeSpoken(cmd,heard) {
+    if (!playing() || pendingGame() || drag) return false;
+    const {chars,pinyin}=target(), {slots}=state.round;
+    const empty=chars.map((_,i)=>i).filter(i=>slots[i]===null);
+    // 可逐字、分段或整句朗读。整句只补空位，重复字仍用各自的方块。
+    const syllables=heard?.pinyin;
+    const fits=indices=>indices.length===cmd.raw.length && indices.every((slot,i)=>
+      cmd.raw[i]===chars[slot] || (Array.isArray(syllables) && syllables.length===indices.length &&
+        syllables[i]===pinyin[slot] && /^\p{Script=Han}$/u.test(cmd.raw[i])));
+    let fill;
+    if (cmd.raw.length>1 && fits(chars.map((_,i)=>i))) fill=empty;
+    else if (cmd.raw.length>1 && fits(empty.slice(0,cmd.raw.length))) fill=empty.slice(0,cmd.raw.length);
+    else {
+      const slot=empty[cmd.match(empty.map(i=>chars[i]))];
+      if (slot===undefined) return false;
+      fill=[slot];
+    }
+    for (const slot of fill) await move(findPiece(slot),slot);
+    return true;
+  }
+  const scene=()=>maze.open ? labyrinth : exam.open ? moleGame : race.open ? flight :
+    snake.open ? orchard : builder.open ? home : null;
+  function context() {
+    if (panel.open) return {scene:$('heading').textContent,target:scene()?.context().target || target().text};
+    return scene()?.context() || {scene:playing()?'汉字拼句':'拼句完成',target:target().text};
+  }
+  async function handle(text,heard) {
+    if (echo.busy() || document.hidden) return false;
+    const cmd=command(text,heard), {name}=cmd;
+    if (!name) return false;
+    if (/^(?:打开|关闭)(?:背景)?音乐$/.test(name)) {
+      if (state.music!==name.startsWith('打开')) musicButton.click();
+      return true;
+    }
+    if (panel.open) {
+      if (cmd.back || cmd.resume) panel.close();
+      else if (!$('collection').hidden && cmd.build) $('goBuild').click();
+      else if (!$('collection').hidden && /^(?:汉字)?图纸$/.test(name)) $('bagPlans').click();
+      else return false;
+      return true;
+    }
+    const game=scene();
+    if (game) return game.command(cmd);
+    if (C.examDue(state) && (cmd.back || cmd.maze || cmd.race || name==='贪吃蛇')) openExam();
+    else if (cmd.back || name==='返回识字乐园') document.querySelector('a[href="index.html"]').click();
+    else if (cmd.pause || name==='设置') $('settings').click();
+    else if (cmd.build) enterHome();
+    else if (/^(?:打开|看)?(?:我的)?背包$/.test(name)) $('bag').click();
+    else if (/^(?:打开)?(?:世界)?地图$/.test(name)) $('map').click();
+    else if (/^(?:打开)?(?:汉字)?图纸$/.test(name)) enterHome(true);
+    else if (/^(?:去|玩)?打?地鼠$/.test(name)) {
+      if (!state.completed.length) {
+        const prompt='先拼好第一句，就能考地鼠啦！';
+        bubble(prompt,3500);
+        speak(prompt);
+      } else {
+        C.queueExam(state);
+        save();
+        openExam();
+      }
+    }
+    else if (cmd.maze) enterMaze();
+    else if (cmd.race) enterRace();
+    else if (/^(?:去|玩|进入)?(?:果冻贪吃蛇|贪吃蛇|喂小蛇)$/.test(name)) enterSnake();
+    else if (/^(?:读句子|读一下句子|读整句|再读一遍|再听一遍|朗读|读一读)$/.test(name)) $('listen').click();
+    else if (/^(?:下一句|下一题|下一关)$/.test(name) || cmd.resume) {
+      if (pendingGame()) enterBonus();
+      else if (playing()) $('hero').click();
+      else $('next').click();
+    }
+    else if (cmd.listen || name==='帮帮我') $('hero').click();
+    else if (/^(?:使用)?(?:能力|技能)$/.test(name) && !$('power').disabled) $('power').click();
+    else return placeSpoken(cmd,heard);
+    return true;
+  }
+  window.HanziTalk?.bind({handle,context,audible:()=>state.speech});
   begin();
-  synth?.addEventListener('voiceschanged',voices);
 })();

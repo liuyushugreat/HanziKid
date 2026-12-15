@@ -1,6 +1,6 @@
 'use strict';
 // 果冻贪吃蛇：碰撞按格子计算，绘制和点击共用一个透视相机。
-window.createSnake = function ({menu, sound, say, silence, syncMusic, check, finish, exit}) {
+window.createSnake = function ({menu, sound, say, readWord, silence, syncMusic, check, finish, exit}) {
   const $=id=>document.getElementById(id);
   const dialog=$('snake'), canvas=$('snakeIsland'), ctx=canvas.getContext('2d');
   const backdrop=document.createElement('canvas'), talk=$('snakeTalk'), card=$('snakeCard');
@@ -40,7 +40,8 @@ window.createSnake = function ({menu, sound, say, silence, syncMusic, check, fin
     talk.className='';
     const py=document.createElement('b');
     py.textContent=target.pinyin;
-    talk.replaceChildren('点一点，找读 ',py,' 的字');
+    talk.replaceChildren('说出或点选读 ',py,' 的字');
+    readWord(target);
   }
   function reset(items) {
     body=innerWidth<innerHeight*.85 ? [31,22,13,12,11] : [31,30,29,38,47];
@@ -163,10 +164,10 @@ window.createSnake = function ({menu, sound, say, silence, syncMusic, check, fin
 
   function playLine() {
     const current=reaction;
-    const phrase=current.correct ? `这个「${target.char}」字好好吃呀！` : '小朋友，我吃到粑粑啦！';
+    const phrase=current.correct ? `这个「${target.char}」字好好吃呀！` : '咦，不是这个字。再找找吧！';
     talk.className=current.correct?'yum':'oops';
     talk.textContent=current.correct?`${target.char}  ·  ${target.pinyin}`:phrase;
-    say(current.correct?target.pinyin:'oops',phrase,()=>{
+    say(current.correct?target.pinyin:null,phrase,()=>{
       if (reaction===current) talk.textContent=phrase;
     },()=>{
       if (reaction!==current) return;
@@ -442,5 +443,26 @@ window.createSnake = function ({menu, sound, say, silence, syncMusic, check, fin
     draw();
     frame=requestAnimationFrame(loop);
   }
-  return {open};
+  function command(cmd) {
+    if (cmd.back) dialog.close();
+    else if ((cmd.pause && mode==='play') || (cmd.resume && mode==='paused')) pause();
+    else if (mode==='won' && cmd.replay) reset(menu());
+    else if (mode!=='play' || reaction) return false;
+    else if (cmd.listen) readWord(target);
+    else {
+      // 转屏后也按孩子看到的行、列编号，不依赖随机生成食物的次序。
+      const items=food.map(item=>({item,point:xy(item.id)}))
+        .sort((a,b)=>a.point[1]-b.point[1] || a.point[0]-b.point[0]);
+      const positions=items.map(({point:[x,y]})=>
+        (x<cols/3?'左':x>=cols*2/3?'右':'')+(y<rows/3?'上':y>=rows*2/3?'下':''));
+      const i=cmd.choose(items.map(f=>f.item.char),positions.map(p=>positions.indexOf(p)===positions.lastIndexOf(p)?p:''));
+      if (cmd.direction && /^(向|往)/.test(cmd.name)) turn(cmd.direction);
+      else if (i>=0) go(items[i].item.id);
+      else if (cmd.direction) turn(cmd.direction);
+      else return false;
+    }
+    return true;
+  }
+  const context=()=>({scene:mode==='paused'?'贪吃蛇暂停':'果冻贪吃蛇',target:mode==='won'?'':target.char});
+  return {open,command,context};
 };

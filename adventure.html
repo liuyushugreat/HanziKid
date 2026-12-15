@@ -9,6 +9,7 @@
   <link rel="icon" href="grass.svg">
   <link rel="stylesheet" href="adventure.css">
   <link rel="stylesheet" href="echo.css">
+  <link rel="stylesheet" href="hanzi-talk.css">
   <link rel="stylesheet" href="pointer.css">
 </head>
 <body>
@@ -53,7 +54,10 @@
         <button id="hint"></button>
         <button id="read" class="primary"></button>
       </div>
-      <p class="foot" id="tip" role="status"></p>
+      <div class="autobar">
+        <p class="foot" id="tip" role="status"></p>
+        <button id="pause" aria-pressed="false">Ⅱ 暂停</button>
+      </div>
     </section>
   </main>
   <dialog id="sheet" aria-labelledby="heading">
@@ -61,6 +65,8 @@
     <div id="content"></div>
   </dialog>
   <audio id="track" loop preload="none"></audio>
+  <audio id="demo" preload="metadata" src="lesson-voice.mp3"></audio>
+  <audio id="spelling" preload="metadata" src="snake-voice.mp3"></audio>
   <script src="data.js"></script>
   <script src="game-data-adapter.js"></script>
   <script src="lesson-voice.js"></script>
@@ -68,11 +74,15 @@
   <script src="echo-voice.js"></script>
   <script src="echo-refs.js"></script>
   <script src="echo-score.js"></script>
+  <script src="hanzi-talk.js"></script>
   <script src="echo.js"></script>
   <script src="adventure-course.js"></script>
   <script src="adventure-director.js"></script>
   <script src="pet-art.js"></script>
   <script src="dream-art.js"></script>
+  <script src="three.min.js"></script>
+  <script src="pet-3d.js"></script>
+  <script src="dream-3d.js"></script>
   <script src="adventure.js"></script>
 </body>
 </html>

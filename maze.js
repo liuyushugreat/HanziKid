@@ -139,8 +139,9 @@
     const painter = window.createMazePainter(canvas, size, start);
     const readings = dictionary();
     let state, maze, trail, step, held, busy, burst, won, help = false, session = 0, frame;
+    let paused=false, auto=false, remaining=[];
     const pending = () => maze.gates[state.passed] ?? maze.exit;
-    const play = () => dialog.open && !busy && !won;
+    const play = () => dialog.open && !busy && !won && !paused;
     function save() {
       try { localStorage.setItem(key, JSON.stringify(state)); } catch { /* 仅保留本次进度 */ }
     }
@@ -156,10 +157,10 @@
       $('.mz-score b').textContent = `${state.passed} / ${total}`;
       $('.mz-score i').style.setProperty('--earned',`${state.passed}%`);
       const word = state.words[state.passed];
-      $('.mz-guide [role=status]').textContent = state.misses
+      $('.mz-guide [role=status]').textContent = paused ? '休息一下，说“继续”再出发！' : state.misses
         ? `再试试！已读错 ${state.misses} / 5 次` : !word ? '找到星星门就到终点啦！'
-        : trail.length === 1 ? '点汉字，大声读出来吧！' : '点路走一走，点字读一读';
-      next.textContent = word ? `${trail.length === 1 ? '读一读' : '去读'}「${word.char}」` : '去出口';
+        : trail.length === 1 ? '说“去读”，大声读出来吧！' : '说方向，或说“去读”“自动走”';
+      next.textContent = paused ? '继续' : word ? `${trail.length === 1 ? '读一读' : '去读'}「${word.char}」` : '去出口';
       drawMap($('.mz-map canvas'),maze,state,help ? trail : []);
       render();
     }
@@ -173,6 +174,9 @@
       state = s;
       maze = carve(s.seed);
       step = held = burst = null;
+      paused = auto = false;
+      remaining=[];
+      delete dialog.dataset.mode;
       busy = false;
       won = state.cell === maze.exit;
       $('.mz-win').hidden = !won;
@@ -192,6 +196,7 @@
       session++;
       cancelAnimationFrame(frame);
       held = step = null;
+      delete dialog.dataset.mode;
       leave();
     };
     $('.mz-back').onclick = $('.mz-home').onclick = () => dialog.close();
@@ -206,18 +211,16 @@
     };
     window.addEventListener('resize',() => { if (dialog.open && state) render(); });
 
-    function walk(steps,readGate=false) {
+    function walk(steps) {
       if (!play() || step || !steps.length) return;
       zoom(false);
       const to = steps.shift();
       if (!maze.road[to]) return;
       if (to === maze.gates[state.passed]) {
-        held = null;
-        if (readGate) challenge(to);
-        else refresh();
+        challenge(to);
         return;
       }
-      step = {to, time:performance.now()};
+      step = {to, steps, time:performance.now()};
       function tick(now) {
         if (!dialog.open) return;
         if (now - step.time < 175) {
@@ -234,8 +237,10 @@
           $('.mz-win').hidden = false;
           $('.mz-again').focus();
           sound([523,659,784,1047,1319]);
-        } else if (held) walk([state.cell + held]);
-        else walk(steps,readGate);
+        } else if (trail.length===1 && state.passed<total) challenge(pending());
+        else if (held) walk([state.cell + held]);
+        else if (auto && !steps.length) walk(trail.slice());
+        else walk(steps);
       }
       frame = requestAnimationFrame(tick);
     }
@@ -244,9 +249,21 @@
       held = null;
       busy = true;
       try {
-        const result = await check({...state.words[state.passed]});
-        if (!current()) return;
-        if (result === true) {
+        // 只有明确判错才重录并扣一次。取消、切后台、录音不可用都不扣分、不重开。
+        while (current()) {
+          const result = await check({...state.words[state.passed]});
+          if (!current()) return;
+          if (result!==true) {
+            if (result!==false) { auto=false; return; }
+            state.misses++;
+            save();
+            refresh();
+            if (state.misses<5) continue;
+            $('.mz-guide [role=status]').textContent = '游戏失败了，重新来！';
+            await announce('fail');
+            if (current()) begin(fresh(readings));
+            return;
+          }
           explode();
           burst = {cell, time:performance.now(), misses:state.misses};
           state.passed++;
@@ -267,31 +284,34 @@
           frame = requestAnimationFrame(sparkle);
           return;
         }
-        if (result === false) {
-          state.misses++;
-          save();
-          refresh();
-          if (state.misses >= 5) {
-            $('.mz-guide [role=status]').textContent = '游戏失败了，重新来！';
-            await announce('fail');
-            if (current()) begin(fresh(readings));
-          }
-        }
       } finally {
         if (current() && !burst) busy = false;
       }
     }
-    next.onclick = () => walk(trail.slice(),true);
+    function pause(on) {
+      paused=on;
+      held=null;
+      if (on) {
+        remaining=step ? [step.to,...step.steps] : [];
+        cancelAnimationFrame(frame);
+        step=null;
+        dialog.dataset.mode='paused';
+      } else delete dialog.dataset.mode;
+      syncMusic();
+      refresh();
+      if (!on) walk(remaining);
+    }
+    next.onclick = () => paused ? pause(false) : walk(trail.slice());
     canvas.onclick = e => {
       if (!play() || step) return;
       if (map.getAttribute('aria-expanded') === 'true') return zoom(false);
       const cell = painter.hit(e.offsetX,e.offsetY);
-      walk(route(maze.road,state.cell,cell),cell===pending());
+      walk(route(maze.road,state.cell,cell));
     };
     function press(i) {
       if (!play()) return;
       held = directions[i];
-      walk([state.cell + held],true);
+      walk([state.cell + held]);
     }
     dialog.addEventListener('keydown', e => {
       const i = arrows.indexOf(e.key);
@@ -311,9 +331,33 @@
         press(+button.dataset.dir);
       };
       button.onlostpointercapture = () => { held = null; };
-      button.onclick = e => { if (!e.detail) walk([state.cell + directions[button.dataset.dir]],true); };
+      button.onclick = e => { if (!e.detail) walk([state.cell + directions[button.dataset.dir]]); };
     }
-    return {open};
+    function command(cmd) {
+      if (cmd.back) dialog.close();
+      else if (won && cmd.replay) $('.mz-again').click();
+      else if (cmd.pause && play()) pause(true);
+      else if (cmd.resume && paused) pause(false);
+      else if (!play()) return false;
+      else if (/^(?:提示|提示路线|显示路线|隐藏路线)$/.test(cmd.name)) hint.click();
+      else if (/^(?:地图|放大地图|收起地图)$/.test(cmd.name)) map.click();
+      else if (cmd.direction && !step) {
+        auto=false;
+        const i=['up','left','right','down'].indexOf(cmd.direction);
+        walk([state.cell+directions[i]]);
+      }
+      else if (/^(?:自动走|自动前进|自动闯关)$/.test(cmd.name)) {
+        auto=true;
+        walk(trail.slice());
+      }
+      else if (cmd.resume || /^(?:去读|去读字|读一读|跟读|下一个字?|去出口|出发|前进|开始)$/.test(cmd.name) ||
+          (state.passed<total && (cmd.name===`去读${state.words[state.passed].char}` || cmd.match([state.words[state.passed].char])===0))) {
+        next.click();
+      } else return false;
+      return true;
+    }
+    const context=()=>({scene:paused?'汉字迷宫暂停':'魔法汉字迷宫',target:state.words[state.passed]?.char || '出口'});
+    return {open,command,context};
   };
 
   function drawMap(canvas,maze,state,trail) {

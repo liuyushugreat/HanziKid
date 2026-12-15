@@ -18,6 +18,12 @@ __pycache__/
 *.pyc
 .venv/
 env/
+tts-env/
+Qwen3-*/
+llama-path.txt
+*.aria2
+*.incomplete
+*.whl
 models/
 sensevoice/
 *.onnx*
@@ -32,6 +38,8 @@ recordings/
 *.pcm
 *.webm
 *.m4a
+*.flac
+*.opus
 *.ogg
 *.mp3
 !echo-voice.mp3

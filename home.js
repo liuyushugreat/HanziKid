@@ -1,5 +1,5 @@
 'use strict';
-window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave,check,enterMaze}) {
+window.createHome=function({save,sound,readAnswer,readWord,silence,speak,syncMusic,leave,check,enterMaze,pause}) {
   const C=window.Craft,art=window.HomeArt,$=id=>document.getElementById(id);
   const dialog=$('builder'),canvas=$('land'),palette=$('palette'),quiz=$('homeQuiz');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -54,7 +54,7 @@ window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave,
   function guide() {
     const hasThings=state.land.some(col=>col.length);
     if (mode==='erase') return tip('点最上面一块，原砖送回背包。');
-    if (mode==='play') return tip(hasThings?'点作品，认对拼音让它动起来！':'先选一块积木，搭出你的家吧！');
+    if (mode==='play') return tip(hasThings?'说“答题”或点作品，认对拼音让它动起来！':'先选一块积木，搭出你的家吧！');
     if (tab==='plan') {
       const plan=C.planFor(selection);
       if (!unlocked(selection)) return tip(`${plan.py} · ${selection}　解锁${plan.name}`,selection);
@@ -212,7 +212,7 @@ window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave,
     sound(erase?[440,330]:key?[523,659,784,1047]:[392+pile.length*48,587+pile.length*48]);
     changed(cell);
     if (erase) tip(`${C.rules.blocks[lastItem.id]}回到背包啦！`);
-    else if (key) tip(`${C.planFor(key).name}搭好啦！点它来玩认字游戏。`);
+    else if (key) tip(`${C.planFor(key).name}搭好啦！说“答题”或点它玩认字游戏。`);
     else if (!state.inventory[id]) {
       const next=C.basicBrick(state);
       if (next!==undefined) choose(next);
@@ -231,6 +231,7 @@ window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave,
     tip('上一步撤销啦！');
   };
   function closeQuiz() {
+    silence();
     quiz.hidden=true;
     for (const child of dialog.children) child.inert=false;
     question=null;
@@ -244,7 +245,7 @@ window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave,
     const item=state.land[cell].at(-1);
     art.icon($('toyPicture'),item);
     $('toyPy').textContent=question.pinyin;
-    $('toyHint').textContent=item.key && !state.lit.includes(item.key)?'第一次点亮这张图纸，奖励星星砖！':'猜对了，看看会发生什么？';
+    $('toyHint').textContent=item.key && !state.lit.includes(item.key)?'第一次点亮这张图纸，奖励星星砖！':'说出汉字，或说左边、中间、右边。';
     $('toyWords').replaceChildren(...question.choices.map(ch=>{
       const btn=document.createElement('button');
       btn.className='btn';
@@ -256,11 +257,12 @@ window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave,
           $('toyHint').textContent=`再试试！找读 ${question.pinyin} 的字。`;
           return;
         }
-        if (!await check(question)) return;
+        const asked=question;
+        if (!await check(asked) || asked!==question || !dialog.open) return;
         const prize=C.lightPlan(state,cell,ch);
         const message=item.key?`${ch} · ${question.pinyin}　${C.planFor(ch).action}`:`答对啦！${ch} · ${question.pinyin}`;
-        readAnswer(question,()=>{});
         closeQuiz();
+        readAnswer(asked,()=>{});
         sound([523,659,784,1047]);
         tip(message+(prize?'　星星砖 +1':''));
         changed(cell,true);
@@ -270,6 +272,7 @@ window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave,
     quiz.hidden=false;
     for (const child of dialog.children) child.inert=child!==quiz;
     $('toyWords').firstChild.focus({preventScroll:true});
+    readWord(question);
   }
 
   function rotate(delta) {
@@ -336,5 +339,57 @@ window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave,
     dirty=true;
   };
   window.addEventListener('resize',resize);
-  return {open};
+  function command(cmd) {
+    const {name}=cmd;
+    if (cmd.pause) pause();
+    else if (question) {
+      if (cmd.back) closeQuiz();
+      else if (cmd.listen) readWord(question);
+      else {
+        const i=cmd.choose(question.choices);
+        if (i<0) return false;
+        $('toyWords').children[i].click();
+      }
+    }
+    else if (cmd.back || name==='完成') dialog.close();
+    else if (cmd.maze) enterMaze();
+    else if (cmd.race && !$('raceFromBuild').disabled) $('raceFromBuild').click();
+    else if (/^(?:去学|去学习)$/.test(name) && lesson) $('homeLearn').click();
+    else if (/^(?:汉字)?图纸$/.test(name)) shelf('plan');
+    else if (/^(?:我的方块|方块|积木|砖块)$/.test(name)) shelf('brick');
+    else if (name==='撤销') $('undoBuild').click();
+    else if (name==='收回') $('recycle').click();
+    else if (name==='左转' || name==='右转') rotate((name==='左转'?-1:1)*Math.PI/2);
+    else if (/^(?:答题|玩一玩|认字|玩认字游戏)$/.test(name)) {
+      const cell=state.land[view.hover]?.length ? view.hover : state.land.findIndex(col=>col.length);
+      if (cell<0) {
+        tip('说“放一块”，先搭一块积木吧！');
+        speak($('buildTip').textContent);
+      } else challenge(cell);
+    }
+    else if (cmd.direction || /^(?:放一块|放下|放这里|搭一块|建造|确定|中间)$/.test(name)) {
+      const {columns,rows}=C.rules;
+      const center=Math.floor(columns*rows/2);
+      if (view.hover<0 || name==='中间') view.hover=center;
+      const col=view.hover%columns, row=Math.floor(view.hover/columns);
+      if (cmd.direction) {
+        const delta={left:col?-1:0,right:col<columns-1?1:0,up:row?-columns:0,down:row<rows-1?columns:0};
+        view.hover+=delta[cmd.direction];
+      } else interact(view.hover);
+      dirty=true;
+    }
+    else {
+      const plan=C.plans.find(p=>p.key===cmd.answer || p.name===cmd.answer);
+      const id=C.rules.blocks.indexOf(cmd.answer);
+      if (plan) {
+        shelf('plan',plan.key);
+        speak(`${plan.key}。${plan.name}。`);
+      }
+      else if (id>=0 && state.inventory[id]) shelf('brick',id);
+      else return false;
+    }
+    return true;
+  }
+  const context=()=>({scene:question?'家园认字答题':'建造家园',target:question?.char || (tab==='plan'?selection:C.rules.blocks[selection])});
+  return {open,command,context};
 };

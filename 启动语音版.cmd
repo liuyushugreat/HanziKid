@@ -4,6 +4,7 @@ cd /d "%~dp0"
 set "VOICE=%LOCALAPPDATA%\HanziKid"
 set "PY=%VOICE%\env\Scripts\python.exe"
 if not exist "%PY%" goto setup
+if not exist "%VOICE%\env\Lib\site-packages\silero_vad\data\silero_vad.onnx" goto setup
 if exist "%VOICE%\sensevoice\model.int8.onnx" goto start
 :setup
 py -3.12 install-voice.py
@@ -14,7 +15,7 @@ if not errorlevel 1 (
   start "" "%~dp0game.html"
   exit /b 0
 )
-"%PY%" voice_server.py --open
+"%PY%" -B voice_server.py --open
 if not errorlevel 1 exit /b 0
 :failed
 echo Please see README.md for setup instructions.

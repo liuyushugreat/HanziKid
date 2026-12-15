@@ -1,7 +1,7 @@
 // 星轨飞车：用透视投影绘制立体赛道、方块和车身，不需要 WebGL、网络或外部模型。
 window.createStarRace = function (callbacks) {
   'use strict';
-  const {sound,syncMusic,finish,exit,questions,readAnswer,silence,check} = callbacks;
+  const {sound,syncMusic,finish,exit,questions,readAnswer,readWord,silence,check} = callbacks;
   const $ = id => document.getElementById(id);
   const dialog = $('race'), canvas = $('orbit'), ctx = canvas.getContext('2d');
   const sky = document.createElement('canvas');
@@ -28,8 +28,8 @@ window.createStarRace = function (callbacks) {
   }
   function assemblyUI() {
     const ready = parts.length===letters.length;
-    $('raceMessage').textContent = ready ? '看车尾拼音，点对应的汉字！' :
-      `点下面的字块，搭一辆飞车！ ${parts.length}/${letters.length}`;
+    $('raceMessage').textContent = ready ? '说“发射”，再说出汉字或左、中、右！' :
+      `说“出发”搭好飞车，也可以点字块！ ${parts.length}/${letters.length}`;
     $('takeOff').textContent = ready ? '发射！ ▶' : '一键搭好';
     [...$('cargo').children].forEach((tile,id)=>{
       const used = parts.some(p=>p.id===id);
@@ -75,6 +75,7 @@ window.createStarRace = function (callbacks) {
     // 上一题的选项被移除后，键盘焦点仍要留在飞车里。
     dialog.focus({preventScroll:true});
     choices.setAttribute('aria-label',`选出读 ${question.pinyin} 的字`);
+    readWord(question);
     question.choices.forEach((char,i)=>{
       const button=document.createElement('button');
       button.setAttribute('aria-label',char);
@@ -532,5 +533,34 @@ window.createStarRace = function (callbacks) {
     draw();
     frame=requestAnimationFrame(loop);
   }
-  return {open};
+  function command(cmd) {
+    if (cmd.back) dialog.close();
+    else if ((cmd.pause && mode==='drive') || (cmd.resume && mode==='paused')) pause();
+    else if (mode==='won' && cmd.build) $('raceBuild').click();
+    else if (mode==='won' && cmd.replay) start();
+    else if (mode==='ready') {
+      if (/^(?:发射|出发|开始|开始游戏|起飞|开始飞车)$/.test(cmd.name) || cmd.resume) {
+        if (parts.length<letters.length) start();
+        start();
+      } else if (/^(?:一键搭好|搭好|组装)$/.test(cmd.name) && parts.length<letters.length) start();
+      else {
+        const i=cmd.choose(letters,[]);
+        if (i<0) return false;
+        assemble(i);
+      }
+    }
+    else if (mode!=='drive' || testing || reaction || !quiz[index]) return false;
+    else if (cmd.listen) readWord(quiz[index]);
+    else if (/^(?:吃掉|吃掉这个字|确定|就是它)$/.test(cmd.name)) choose(lane+1);
+    else if (/^(?:向|往)[左右](?:转|换道)?$/.test(cmd.name)) steer(cmd.name[1]==='左'?-1:1);
+    else {
+      const i=cmd.choose(quiz[index].choices);
+      if (i<0) return false;
+      choose(i);
+    }
+    return true;
+  }
+  const context=()=>({scene:mode==='ready'?'组装飞车':mode==='paused'?'飞车暂停':'星轨飞车',
+    target:mode==='ready'?letters.join(''):quiz[index]?.char || ''});
+  return {open,command,context};
 };

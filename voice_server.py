@@ -14,6 +14,7 @@ import webbrowser
 import numpy as np
 from pypinyin import pinyin, Style
 import sherpa_onnx
+import local_models
 from dream_ai import direct
 
 MODEL = Path(os.environ["LOCALAPPDATA"]) / "HanziKid/sensevoice"
@@ -23,8 +24,8 @@ ROOT = Path(__file__).resolve().parent
 # 仅发布游戏资源，不将同步目录、安装脚本或个人文件作为站点公开。
 ASSETS = {
     "html": ("text/html; charset=utf-8", "index game adventure"),
-    "css": ("text/css", "style game pointer adventure echo home mole maze snake star-race"),
-    "js": ("text/javascript", "local-entry app data game game-art game-core game-data-adapter "
+    "css": ("text/css", "style game pointer adventure echo home mole maze snake star-race hanzi-talk"),
+    "js": ("text/javascript", "local-entry hanzi-talk three.min pet-3d dream-3d app data game game-art game-core game-data-adapter "
            "adventure adventure-course adventure-director dream-art pet-art echo echo-score echo-refs "
            "echo-voice home home-art lesson-voice maze maze-art mole race-voice rocket snake snake-voice star-race"),
     "svg": ("image/svg+xml", "earth grass hand-berry hand-lemon mole-meadow"),
@@ -34,6 +35,45 @@ ASSETS = {
 FILES = {f"{name}.{ext}": mime for ext, (mime, names) in ASSETS.items() for name in names.split()}
 RATE = 16000
 LOCK = threading.Lock()
+VAD_FILE = Path(sys.prefix) / "Lib/site-packages/silero_vad/data/silero_vad.onnx"
+
+
+@lru_cache(maxsize=1)
+def detector():
+    if not VAD_FILE.is_file():
+        return None
+    cfg = sherpa_onnx.VadModelConfig()
+    cfg.silero_vad.model = str(VAD_FILE)
+    cfg.silero_vad.threshold = .29
+    cfg.silero_vad.min_speech_duration = .064
+    cfg.silero_vad.min_silence_duration = .32
+    cfg.silero_vad.max_speech_duration = 30
+    return sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=50)
+
+
+def speech_region(samples):
+    """Keep the first through last detected speech, including pauses, repairs and short initials."""
+    vad = detector()
+    if vad is None:
+        return 0, len(samples)
+    vad.reset()
+    pad = 3200
+    audio = np.pad(samples, (pad, 8000))
+    try:
+        for i in range(0, len(audio)-511, 512):
+            vad.accept_waveform(audio[i:i+512])
+        vad.flush()
+        begin, end = len(audio), 0
+        while not vad.empty():
+            part = vad.front
+            begin = min(begin, part.start)
+            end = max(end, part.start+len(part.samples))
+            vad.pop()
+        if end == 0:
+            return 0, 0
+        return max(0, begin-pad-2880), min(len(samples), end-pad+2400)
+    finally:
+        vad.reset()
 
 
 @lru_cache(maxsize=2)
@@ -43,17 +83,22 @@ def load_model(language):
         num_threads=3, language=language, use_itn=False)
 
 
-def recognize(pcm, language):
+def recognize(pcm, language, segment=False):
     samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
     # Short, isolated syllables need a little context at both edges.
     with LOCK:
+        start, end = speech_region(samples) if segment else (0, len(samples))
+        if end <= start:
+            return {"voice": False, "text": "", "han": "", "pinyin": []}
+        samples = samples[start:end]
         model = load_model(language)
         stream = model.create_stream()
         stream.accept_waveform(RATE, np.pad(samples, (2400, 4000)))
         model.decode_stream(stream)
         text = re.sub(r"<\|.*?\|>", "", stream.result.text).strip()
     han = "".join(re.findall(r"[\u3400-\u9fff]", text))
-    return {"text": text, "han": han, "pinyin": [s[0] for s in pinyin(han, style=Style.TONE)]}
+    return {"voice": True, "start": start, "end": end, "text": text,
+            "han": han, "pinyin": [s[0] for s in pinyin(han, style=Style.TONE)]}
 
 
 class LocalVoice(BaseHTTPRequestHandler):
@@ -142,7 +187,9 @@ class LocalVoice(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.respond(403, {})
         if self.path == "/health":
-            self.respond(200, {"engine": "HanziKid-SenseVoice", "rate": RATE, "dreams": True, "game": True})
+            self.respond(200, {"engine": "HanziKid-SenseVoice", "rate": RATE, "dreams": True, "game": True,
+                               "llm": local_models.existing(), "vad": detector() is not None, "tts": local_models.ready.is_set()
+                               and local_models.alive(local_models.tts)})
         else:
             try:
                 self.serve_game(self.path.partition("?")[0].removeprefix("/") or "game.html")
@@ -157,15 +204,30 @@ class LocalVoice(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.allowed() and self.path == "/import-progress":
             return self.import_progress()
-        if not self.allowed() or self.path not in ("/recognize", "/recognize/zh", "/dream/pet", "/dream/build"):
+        if self.path in ("/listen", "/tts", "/dream/coach") and self.headers.get("Origin") not in (None, ORIGIN):
+            return self.respond(403, {})
+        if not self.allowed() or self.path not in ("/recognize", "/recognize/zh", "/listen", "/tts",
+                                                  "/dream/pet", "/dream/build", "/dream/coach"):
             return self.respond(403, {})
         length = self.headers.get("Content-Length", "")
-        if self.path.startswith("/dream/"):
+        if self.path.startswith("/dream/") or self.path == "/tts":
             if (self.headers.get("Content-Type") != "application/json"
                     or not re.fullmatch(r"\d{1,4}", length) or not 1 <= int(length) <= 2048):
                 return self.respond(400, {})
             try:
-                result = direct(self.path.split("/")[-1], json.loads(self.rfile.read(int(length))))
+                data = json.loads(self.rfile.read(int(length)))
+                if self.path == "/tts":
+                    sound = local_models.synthesize(data["text"])
+                    self.send_response(200)
+                    self.send_header("Content-Type", "audio/wav")
+                    self.send_header("Content-Length", str(len(sound)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(sound)
+                    return
+                result = direct(self.path.split("/")[-1], data)
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                return
             except Exception:
                 return self.respond(503, {})
             return self.respond(200, result)
@@ -177,7 +239,7 @@ class LocalVoice(BaseHTTPRequestHandler):
         if len(pcm) != int(length):
             return self.respond(400, {})
         try:
-            result = recognize(pcm, "zh" if self.path.endswith("/zh") else "auto")
+            result = recognize(pcm, "auto" if self.path == "/recognize" else "zh", self.path == "/listen")
         except Exception:
             return self.respond(503, {})
         self.respond(200, result)
@@ -186,6 +248,8 @@ class LocalVoice(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     with ThreadingHTTPServer((HOST, PORT), LocalVoice) as server:
         load_model("zh")
+        detector()
+        local_models.launch()
         print(f"SenseVoice ready at {HOST}:{PORT}. Close this window to stop.", flush=True)
         if "--open" in sys.argv:
             webbrowser.open(Path(__file__).resolve().with_name("game.html").as_uri())

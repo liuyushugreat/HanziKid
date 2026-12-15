@@ -94,7 +94,7 @@ window.EchoScore=(()=>{
     return Math.sqrt(total/order)+(!!a.pitch!==!!b.pitch?3:0);
   }
   // 动态时间规整：容许语速差异，整句必须覆盖首尾；单字只取拼读的最后一个音节。
-  function align(ref,input,single) {
+  function align(ref,input,single,limit=Infinity) {
     const n=ref.length,m=input.length;
     if(single ? m<n*.42 : m<n*.68 || m>n*2.65)return Infinity;
     const prev=new Float64Array(m+1),row=new Float64Array(m+1);
@@ -105,10 +105,14 @@ window.EchoScore=(()=>{
     for(let i=1;i<=n;i++){
       row.fill(Infinity);
       const lo=Math.max(1,Math.ceil(i*m/n-margin)),hi=Math.min(m,Math.floor(i*m/n+margin));
+      let min=Infinity;
       for(let j=lo;j<=hi;j++){
         const cost=distance(ref[i-1],input[j-1]);
         row[j]=Math.min(prev[j-1]+2*cost,prev[j]+cost+4,row[j-1]+cost+4);
+        min=Math.min(min,row[j]);
       }
+      // 后续路径只会增加代价；候选读音已经不可能胜出时可提前结束。
+      if(min>=limit*(n+m))return Infinity;
       prev.set(row);
     }
     return prev[m]/(n+m);
@@ -121,47 +125,124 @@ window.EchoScore=(()=>{
     const center=median([...bins]);
     return bins.map(v=>clamp(v-center,-7,7));
   }
-  function score(samples,sampleRate,key,single) {
-    const ref=unpack(key),pitches=[];
-    let best=Infinity,closest;
-    for(const warp of [1,1.12,.9]){
-      let frames=features(samples,sampleRate,warp,pitches);
-      if(single){
-        let start=Math.max(0,frames.length-Math.ceil(ref.length*1.6));
-        for(let i=frames.length-1;i>start;i--){
-          if(frames[i].t-frames[i-1].t>7){start=i;break;}
-        }
-        frames=frames.slice(start);
-      }
-      if(frames.filter(f=>f.pitch).length<(single?3:4))return null;
-      let cost=align(ref,frames,single);
-      if(single) {
-        const a=contour(ref),b=contour(frames);
-        if(a && b)cost+=Math.min(4,a.reduce((sum,v,i)=>sum+Math.abs(v-b[i]),0)*.3);
-      }else if(Number.isFinite(cost)){
-        // 整句均值会掩盖漏读开头或结尾；另比对两端，各允许一定局部语速差。
-        const n=Math.ceil(ref.length*.15),m=Math.ceil(frames.length*.15);
-        const start=align(ref.slice(0,n),frames.slice(0,m),true);
-        const end=align(ref.slice(-n),frames.slice(-m),true);
-        cost=Math.max(cost,.85*start,.85*end);
-      }
-      if(cost<best){best=cost;closest=frames;}
+  function syllableCost(key,variants,tone,limit=Infinity) {
+    const ref=unpack(key),a=contour(ref);
+    const penalty=a&&tone?Math.min(4,a.reduce((sum,v,i)=>sum+Math.abs(v-tone[i]),0)*.3):0;
+    let best=limit-penalty;
+    for(const frames of variants){
+      if(best<=0)break;
+      best=Math.min(best,align(ref,frames,true,best));
     }
-    if(single && closest && best>2){
-      // 同音不同调也有单独模板。更像另一种读音时，不能仅因韵母相近给高分。
-      let other=Infinity;
-      for(const py of Object.keys(window.lessonReadings)){
-        if(py!==key)other=Math.min(other,align(unpack(py),closest,true));
-      }
-      // 相近时留出容差；只有另一模板的距离不到目标的一半时才追加扣分。
-      const excess=Math.max(0,best-other-2);
-      best+=1.55*excess+Math.max(0,excess-other);
-    }
-    return clamp(Math.round(100-Math.max(0,best-3)*(single?1.65:2.15)),0,100);
+    return best+penalty;
   }
-  // 识别模型可能把「家」写成「加」；比较读音而不是要求听写字形完全相同。
-  // 单字允许先读声母和韵母，整句对齐则将漏字、重复和错序都计入距离。
+  function sentenceCost(ref,frames) {
+    const cost=align(ref,frames,false);
+    if(!Number.isFinite(cost))return cost;
+    const n=Math.ceil(ref.length*.15),m=Math.ceil(frames.length*.15);
+    const start=align(ref.slice(0,n),frames.slice(0,m),true);
+    const end=align(ref.slice(-n),frames.slice(-m),true);
+    // 整句均值会掩盖漏读：分段再对齐，单个局部的偏差可容忍，多段不合则累加。
+    let mismatch=0;
+    for(let i=0;i<4;i++){
+      const part=a=>a.slice(i*a.length/4,(i+1)*a.length/4);
+      const local=align(part(ref),part(frames),true);
+      mismatch+=Math.max(0,local-12);
+    }
+    return Math.max(cost,.85*start,.85*end)+mismatch/4;
+  }
+  function voice(samples,sampleRate,single,canShift=true) {
+    const pitches=[],raw=features(samples,sampleRate,1,pitches);
+    let start=0;
+    if(single){
+      // 在最后一次停顿处分开拼读，不能按目标字的时长截掉另一个字的声母。
+      for(let i=raw.length-1;i>0;i--){
+        if(raw[i].t-raw[i-1].t>7){start=i;break;}
+      }
+    }
+    const frames=raw.slice(start);
+    const voiced=frames.filter(f=>f.pitch).length;
+    if(voiced<(single?3:4)){
+      // 短促的浊音可能跨帧边界。平移半个帧移再独立检测一次，不拼凑两次的帧数。
+      if(!voiced || !canShift)return null;
+      return voice(samples.slice(Math.round(hop*sampleRate/rate/2)),sampleRate,single,false);
+    }
+    // 持续的单频声也有稳定基频，但没有可供比较的音色变化。
+    if(!frames.some(f=>distance(f,frames[0])>1))return null;
+    return [frames,...[1.12,.9].map(w=>features(samples,sampleRate,w,pitches).slice(start))];
+  }
+  function score(samples,sampleRate,key,single) {
+    const variants=voice(samples,sampleRate,single);
+    if(!variants)return null;
+    const ref=unpack(key),frames=variants[0];
+    if(!single){
+      const best=Math.min(...variants.map(v=>sentenceCost(ref,v)));
+      return clamp(Math.round(100-Math.max(0,best-3)*2.15),0,100);
+    }
+    // 部分示范（如「门」）不到 0.3 秒。给慢读的孩子至少一秒，
+    // 仍比较整个音节和竞争读音，不截掉开头来凑答案。
+    if(frames.length>Math.max(67,ref.length*2.65))return 0;
+    // 目标和竞争音都在同一组频带缩放下比较声母、韵母和声调。
+    const tone=contour(frames),best=syllableCost(key,variants,tone);
+    if(!Number.isFinite(best))return 0;
+    let other=best;
+    if(best>1){
+      for(const py of Object.keys(window.lessonReadings)){
+        if(py!==key)other=syllableCost(py,variants,tone,other);
+      }
+    }
+    // 比较相对优势：都不太像时不苛求，另一读音明显更吻合时才重扣。
+    const margin=Math.max(0,best-other-1)/(other+2);
+    return clamp(Math.round(100-Math.max(0,best-3)*1.65-60*margin),0,100);
+  }
   const flat=py=>py.normalize('NFD').replace(/[\u0300\u0301\u0304\u030c]/g,'');
+  // SenseVoice 有时把声母、韵母也写成汉字（如「鸡衣啊家」）。
+  // 只接受可拼出本题音节的前缀，不能因为闲聊的最后一个字碰巧相同就通过。
+  function spelling(py,prefix) {
+    if(!prefix.length || prefix.length>3)return false;
+    const target=flat(py),parts=prefix.map(flat);
+    const initial=target.match(/^(?:[zcs]h|[bpmfdtnlgkhjqxrzcsyw])/u)?.[0];
+    if(!initial)return false;
+    const first=parts.shift();
+    if(first!==initial && first!==initial+'i' && first!==initial+'o' && first!==initial+'e')return false;
+    return initial+parts.join('').replace(/^yi/,'i').replace(/^wu/,'u')===target;
+  }
+  function answer(item,heard) {
+    if(!heard || typeof heard.han!=='string' || !Array.isArray(heard.pinyin) ||
+      heard.han.length!==heard.pinyin.length || heard.pinyin.some(p=>typeof p!=='string'||!p))return null;
+    const target=item.char||Array.from(item.chars).join('');
+    // 始终同步移动汉字和原转写拼音，既不按题目补字，也不从中间搜答案。
+    let han='',pinyin=[];
+    for(let i=0;i<heard.han.length;i++){
+      const ch=heard.han[i];
+      if('嗯呃唔'.includes(ch) && !target.includes(ch))continue;
+      han+=ch;
+      pinyin.push(heard.pinyin[i]);
+    }
+    const drop=n=>{han=han.slice(n);pinyin=pinyin.slice(n);};
+    // 明确改口才重新起算，最后一次作答即使读错也必须保留。
+    const correction=/不对|(?:说|读|念)错了?|错了|重来|重新(?:读|念)|再(?:来|读|念)一(?:遍|次)|不是[^是]{0,6}是/g;
+    let restart=0;
+    for(const m of han.matchAll(correction)){
+      if(!target.includes(m[0]))restart=m.index+m[0].length;
+    }
+    drop(restart);
+    const lead=/^(?:我知道[了啦]?|我会(?:读|念)[了啦]?|我来(?:读|念)|这个字(?:读|念|叫|是)|答案是|应该是|我觉得是|[哦噢啊])/;
+    while(han && han!==target){
+      const m=han.match(lead);
+      if(!m || target.startsWith(m[0]))break;
+      drop(m[0].length);
+    }
+    if(han.startsWith('是') && !target.startsWith('是') && han.length>1)drop(1);
+    while(han && /[呀啊啦呢哦噢哟吧嘛呐哈吗了哇咯]$/.test(han)){
+      // 即使前面有同音转写，也要保留课文本身的「来了」「找到啦」等尾字。
+      if(han.length<=target.length && target.endsWith(han.at(-1)))break;
+      han=han.slice(0,-1);
+      pinyin.pop();
+    }
+    if(item.char && spelling(item.pinyin,pinyin.slice(0,-1)))drop(han.length-1);
+    return {han,pinyin,text:han};
+  }
+  // 同音字如「家」「加」等价。保留单字取末音的接口，联合计分另核验前缀。
   function coverage(item,heard) {
     const chars=item.char?[item.char]:item.chars,py=item.char?[item.pinyin]:item.pinyin;
     const text=Array.from(heard.han),spoken=heard.pinyin;
@@ -181,16 +262,29 @@ window.EchoScore=(()=>{
     return 1-row.at(-1)/Math.max(chars.length,text.length);
   }
   function combine(acoustic,item,heard) {
-    if(acoustic===null || !heard)return acoustic;
-    const match=coverage(item,heard);
-    // 极短音节识别易错，尤其是轻声。与标准录音高度吻合时优先信任声学证据。
-    if(match===null || acoustic>=95)return acoustic;
-    if(item.char && match<1){
-      // 单音节转写不稳定，读音接近参考音时仍用声音比对，避免因模型选错字卡关。
-      return Math.round(acoustic*.85+15*match);
+    if(!Number.isFinite(acoustic))return null;
+    if(!heard)return acoustic;
+    // 极短孤立音的听写缺乏上下文（如 wǒ 常被转成「过」）。仅限 VAD 确认的
+    // 一次短发声，且音色、声调和与竞争音的差距都达标；长句或改口不能走此分支。
+    if(item.char && heard.voice && heard.han?.length<=1 && heard.end-heard.start<=16000 &&
+       acoustic>=93)return acoustic;
+    const clean=answer(item,heard);
+    if(!clean?.han)return null;
+    const match=coverage(item,clean);
+    if(item.char){
+      if(clean.han.length!==1)return 0;
+      if(match<1){
+        // 轻微的平翘舌、前后鼻音或声调偏差，由声学证据共同决定。
+        const near=py=>flat(py).replace(/^([zcs])h/,'$1').replace(/([aei]n)g$/,'$1');
+        if(near(item.pinyin)===near(clean.pinyin[0]))return Math.round(.75*acoustic+18);
+        return Math.round(.65*acoustic);
+      }
+    }else if(clean.han.length>item.chars.length){
+      // 不允许一段闲聊包含正确句子就过关。
+      return Math.round(.65*acoustic*match);
     }
-    // 内容和声学两部分均需有证据；模型只识别文本，不能用其置信度代替发音分。
-    return Math.round(Math.min(match*100,acoustic+45,80*match+.2*acoustic));
+    // 转写吻合可以鼓励发音尚不熟练的孩子，但不能单凭文字或高声学分过关。
+    return Math.round(Math.min(match*100,acoustic+35,70*match+.3*acoustic));
   }
-  return {features,score,coverage,combine,threshold:maze=>maze?80:90};
+  return {features,score,coverage,combine,answer,threshold:maze=>70};
 })();

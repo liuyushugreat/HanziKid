@@ -20,6 +20,9 @@ def install():
         raise SystemExit("Use Python 3.12 or later.")
     if not python.exists():
         venv.create(base / "env", with_pip=True)
+    # 只取官方 ONNX 文件，由 sherpa-onnx 运行，不为识别端安装 PyTorch。
+    subprocess.run([python, "-m", "pip", "install", "--disable-pip-version-check",
+                    "--no-deps", "silero-vad==6.2.0"], check=True)
     subprocess.run([python, "-m", "pip", "install", "--disable-pip-version-check",
                     "--only-binary=:all:", "sherpa-onnx==2.0.4", "numpy==2.5.5",
                     "pypinyin==0.55.0"], check=True)

@@ -16,7 +16,7 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,check
     start:{text:'小朋友考试啦！',clip:[.318,1.769],min:850},
     ouch:{text:'哎呀！',clip:[1.994,2.558],min:520},
     win:{text:'胜利啦！',clip:[2.783,3.548],min:930},
-    miss:{text:'错啦，你吃粑粑！',clip:[3.773,5.376],min:950}
+    miss:{text:'再听一听，试试看！',min:950}
   };
   let gate,target,mode,resumeMode,timer,hammerTimer,attempts,chosen,hasVoice;
   let phase=0;
@@ -61,7 +61,7 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,check
   }
   function play() {
     setMode('play');
-    tip.textContent=attempts ? '再试一次，星星还在哦！' : `敲对 ${gate.words.length} 个字并跟读过关，不限时！`;
+    tip.textContent=attempts ? '再试一次，星星还在哦！' : '说出汉字或位置，比如“左上角”，再跟读！';
   }
   // 动画和配音都结束才进入下一步。暂停时取消定时器，恢复时只重放当前阶段。
   function line(name) {
@@ -79,6 +79,7 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,check
           question();
         }
         play();
+        if (name==='start' || name==='win') listen(target);
       },Math.max(0,lines[name].min-(performance.now()-start)));
     });
   }
@@ -264,5 +265,24 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,check
       line('start');
     }
   }
-  return {open};
+  function command(cmd) {
+    if (mode==='first' && (cmd.back || cmd.resume || /^(去拼字|去拼第一句|下一句)$/.test(cmd.name))) dialog.close();
+    // 有星星要收集时，返回和 Esc 一样只能暂停，不能绕过考试。
+    else if ((cmd.back || cmd.pause) && mode!=='first') {
+      if (mode!=='paused') pause();
+    }
+    else if (mode==='paused' && cmd.resume) pause();
+    else if (mode!=='play') return false;
+    else if (cmd.listen) listen(target);
+    else {
+      const portrait=matchMedia('(max-aspect-ratio:4/5)').matches;
+      const positions=portrait ? ['左上','右上','中','左下','右下'] : ['左上','中','右上','左下','右下'];
+      const i=cmd.choose(holes.map(h=>h.getAttribute('aria-label')),positions);
+      if (i<0) return false;
+      holes[i].click();
+    }
+    return true;
+  }
+  const context=()=>({scene:mode==='paused'?'打地鼠暂停':'打地鼠考试',target:gate.words[gate.score]?.char || ''});
+  return {open,command,context};
 };
