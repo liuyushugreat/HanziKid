@@ -135,7 +135,7 @@ window.createEcho=function({onChange=()=>{},audible=()=>true,onGrade=()=>{}}={})
   // 只连接当前电脑，不将音频交给系统在线听写或聊天模型。
   const endpoint='http://127.0.0.1:18765';
   async function available(signal){
-    if(location.protocol!=='file:')return false;
+    if(location.protocol!=='file:' && location.origin!==endpoint)return false;
     try{
       const res=await fetch(endpoint+'/health',{signal:AbortSignal.any([signal,AbortSignal.timeout(1500)]),
         credentials:'omit',redirect:'error',cache:'no-store'});

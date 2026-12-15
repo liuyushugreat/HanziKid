@@ -69,12 +69,13 @@
 ### 🎙️ 本机语音版（Windows）
 
 1. 双击 **`启动语音版.cmd`**，使用 Edge 或 Chrome 打开游戏，保留语音服务窗口。第一次安装需要 64 位 Python 3.12（含 `py` 启动器）和已配置的 GitHub CLI `gh`。已安装的电脑可直接离线启动。
-2. 第一次跟读时允许麦克风权限。听完示范，看到「轮到你啦」再说话。可以只读单字的最终读音，也可以完整拼读；整句需要从头读到尾。停顿后自动比对，也可点「我读完了」。跟读前会暂停音乐；结束、取消或切到后台都会释放麦克风。
-3. 跟读框底部显示「本机 SenseVoice + 声音比对」时，使用本地模型。直接打开 HTML 且未启动服务时显示「仅本机声音比对」，只对照内置参考录音，跨说话人误差可能更大。未启用麦克风、没有听清或取消时不扣次数，也不发奖。
+2. 语音版会自动转到固定地址 `http://127.0.0.1:18765`。首次使用麦克风时，在 Edge 选择 **「访问网站时允许」**，不要选「本次允许」。以后用同一个普通浏览器配置打开，各游戏共用这一项授权；无痕窗口、清除权限或更换浏览器后可能需要重新同意。首次切换会复制原有游戏进度，不覆盖新站点的存档。
+3. 听完示范，看到「轮到你啦」再说话。可以只读单字的最终读音，也可以完整拼读；整句需要从头读到尾。停顿后自动比对，也可点「我读完了」。跟读前会暂停音乐；结束、取消或切到后台都会释放麦克风。
+4. 跟读框底部显示「本机 SenseVoice + 声音比对」时，使用本地模型。直接打开 HTML 且未启动服务时显示「仅本机声音比对」，本地文件可能反复请求权限，存档与语音版分开。未启用麦克风、没有听清或取消时不扣次数，也不发奖。
 
 **评分说明**：游戏把参考音的声学特征、音高变化与识别出的读音结合，整句另比较字音顺序和遗漏。80、90 是游戏相似度门槛，不是经过儿童语料验证的发音准确率。短音节、口音、噪声和麦克风距离都可能影响结果。无论开关配音与否，都需要通过跟读才能结算。
 
-**本机服务**：`install-voice.py` 校验并安装 [sherpa-onnx 的 SenseVoice Small INT8 发布包](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)（约 163 MB）及隔离的 Python 环境到 `%LOCALAPPDATA%\HanziKid`。权重不随游戏分发，使用时遵循[上游模型许可](https://github.com/FunAudioLLM/SenseVoice)。`voice_server.py` 仅监听 `127.0.0.1:18765`。网页只在本机 `file://` 下使用该服务，汉字题调用 `/recognize/zh`；`/recognize` 可自动识别中英文（POST 16 kHz 单声道、16 位小端 PCM，`application/octet-stream`）。录音不写入文件，不发送给云端或聊天模型。
+**本机服务**：`install-voice.py` 校验并安装 [sherpa-onnx 的 SenseVoice Small INT8 发布包](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)（约 163 MB）及隔离的 Python 环境到 `%LOCALAPPDATA%\HanziKid`。权重不随游戏分发，使用时遵循[上游模型许可](https://github.com/FunAudioLLM/SenseVoice)。`voice_server.py` 仅监听 `127.0.0.1:18765`，提供游戏页面和语音服务。汉字题调用 `/recognize/zh`；`/recognize` 可自动识别中英文（POST 16 kHz 单声道、16 位小端 PCM，`application/octet-stream`）。录音不写入文件，不发送给云端或聊天模型。
 
 ---
 

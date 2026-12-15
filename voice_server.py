@@ -1,5 +1,6 @@
 """Loopback-only recognizer for HanziKid. No recording files, network inference or log of speech."""
 import json
+import html
 import os
 from pathlib import Path
 import re
@@ -7,6 +8,7 @@ import sys
 import threading
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 import webbrowser
 
 import numpy as np
@@ -16,6 +18,20 @@ from dream_ai import direct
 
 MODEL = Path(os.environ["LOCALAPPDATA"]) / "HanziKid/sensevoice"
 HOST, PORT = "127.0.0.1", 18765
+ORIGIN = f"http://{HOST}:{PORT}"
+ROOT = Path(__file__).resolve().parent
+# 仅发布游戏资源，不将同步目录、安装脚本或个人文件作为站点公开。
+ASSETS = {
+    "html": ("text/html; charset=utf-8", "index game adventure"),
+    "css": ("text/css", "style game pointer adventure echo home mole maze snake star-race"),
+    "js": ("text/javascript", "local-entry app data game game-art game-core game-data-adapter "
+           "adventure adventure-course adventure-director dream-art pet-art echo echo-score echo-refs "
+           "echo-voice home home-art lesson-voice maze maze-art mole race-voice rocket snake snake-voice star-race"),
+    "svg": ("image/svg+xml", "earth grass hand-berry hand-lemon mole-meadow"),
+    "mp3": ("audio/mpeg", "cheer-1 cheer-2 cheer-3 echo-voice lesson-voice maze-magic meadow mole-beat "
+            "mole-voice race-voice snake-voice turbo"),
+}
+FILES = {f"{name}.{ext}": mime for ext, (mime, names) in ASSETS.items() for name in names.split()}
 RATE = 16000
 LOCK = threading.Lock()
 
@@ -60,18 +76,87 @@ class LocalVoice(BaseHTTPRequestHandler):
 
     def allowed(self):
         return (self.headers.get("Host") == f"{HOST}:{PORT}"
-                and self.headers.get("Origin") in (None, "null"))
+                and self.headers.get("Origin") in (None, "null", ORIGIN))
+
+    def serve_game(self, name):
+        path = ROOT / name
+        if name not in FILES or not path.is_file() or path.resolve().parent != ROOT:
+            return self.respond(404, {})
+        size = path.stat().st_size
+        start, end = 0, size - 1
+        # 拼读和示范音会跳到 MP3 的指定时间片段，浏览器需要按字节取音。
+        span = re.fullmatch(r"bytes=(\d{1,12})-(\d{0,12})", self.headers.get("Range", ""))
+        if span:
+            start = int(span[1])
+            if span[2]:
+                end = min(end, int(span[2]))
+            if start > end:
+                return self.respond(416, {})
+        self.send_response(206 if span else 200)
+        self.send_header("Content-Type", FILES[name])
+        self.send_header("Content-Length", str(end-start+1))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Permissions-Policy", "microphone=(self), camera=()")
+        self.send_header("Accept-Ranges", "bytes")
+        if span:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with path.open("rb") as f:
+            f.seek(start)
+            remaining = end-start+1
+            while remaining:
+                chunk = f.read(min(65536, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    def import_progress(self):
+        # 本机旧版 file: 页面只在首次切换时传游戏进度；不写入磁盘、地址栏或日志。
+        length = self.headers.get("Content-Length", "")
+        if (self.headers.get("Origin") != "null" or self.headers.get("Content-Type") != "application/x-www-form-urlencoded"
+                or not re.fullmatch(r"\d{1,7}", length) or not 0 < int(length) <= 2_000_000):
+            return self.respond(400, {})
+        try:
+            fields = parse_qs(self.rfile.read(int(length)).decode("ascii"), max_num_fields=1)
+            payload = html.escape(fields["progress"][0])
+        except (ValueError, KeyError):
+            return self.respond(400, {})
+        body = ('<!doctype html><meta charset="utf-8"><title>HanziKid</title>'
+                f'<script src="/local-entry.js" data-progress="{payload}"></script>').encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_OPTIONS(self):
         self.respond(200 if self.allowed() else 403, {})
 
     def do_GET(self):
-        if self.allowed() and self.path == "/health":
-            self.respond(200, {"engine": "HanziKid-SenseVoice", "rate": RATE, "dreams": True})
+        if not self.allowed():
+            return self.respond(403, {})
+        if self.path == "/health":
+            self.respond(200, {"engine": "HanziKid-SenseVoice", "rate": RATE, "dreams": True, "game": True})
         else:
-            self.respond(404, {})
+            try:
+                self.serve_game(self.path.partition("?")[0].removeprefix("/") or "game.html")
+            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+                pass  # 浏览器跳到下一段音频时会取消前一个请求。
+
+    def do_HEAD(self):
+        if self.allowed():
+            return self.serve_game(self.path.partition("?")[0].removeprefix("/") or "game.html")
+        self.send_error(403)
 
     def do_POST(self):
+        if self.allowed() and self.path == "/import-progress":
+            return self.import_progress()
         if not self.allowed() or self.path not in ("/recognize", "/recognize/zh", "/dream/pet", "/dream/build"):
             return self.respond(403, {})
         length = self.headers.get("Content-Length", "")

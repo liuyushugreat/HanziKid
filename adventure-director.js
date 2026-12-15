@@ -75,7 +75,7 @@
       ({唱歌:'dance',困倦:'sleep',安慰:'love',喜欢你:'love',开心:'dance'})[reply] || 'jump'};
   }
   async function ask(mode,text,context,signal) {
-    if (location.protocol!=='file:') return null;
+    if (location.protocol!=='file:' && location.origin!=='http://127.0.0.1:18765') return null;
     try {
       const res = await fetch('http://127.0.0.1:18765/dream/'+mode,{
         method:'POST',credentials:'omit',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json'},
