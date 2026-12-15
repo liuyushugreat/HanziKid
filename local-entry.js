@@ -34,11 +34,12 @@
       }
     }
   } catch { /* 隐私模式下可能无法访问存档。 */ }
+  let attempts=0;
   async function enter() {
     try {
       const res=await fetch(origin+'/health',{cache:'no-store',credentials:'omit',redirect:'error',
         signal:AbortSignal.timeout(1800)});
-      if (!res.ok) return;
+      if (!res.ok) throw new Error('not ready');
       const health=await res.json();
       if (!health.game || health.engine!=='HanziKid-SenseVoice') return;
       if (!Object.keys(values).length) return location.replace(destination(page,query));
@@ -51,7 +52,13 @@
       document.documentElement.append(form);
       form.submit();
       try { localStorage.setItem(marker,'1'); } catch { /* 重复迁移也不会覆盖新进度。 */ }
-    } catch { /* 未启动语音服务时仍可直接使用离线版。 */ }
+    } catch {
+      // 登录后 Windows 可能晚几秒启动后台服务。保持本地入口，恢复后再转到同一页。
+      if (!attempts && document.readyState!=='loading')
+        window.HanziTalk?.message('正在连接豆豆的本机语音服务…');
+      attempts++;
+      setTimeout(enter,attempts<8?1500:10000);
+    }
   }
   enter();
 })();

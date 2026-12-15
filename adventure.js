@@ -47,7 +47,8 @@
   $('topic').textContent = pet?'聊什么':'选图纸';
   $('shelf').textContent = pet?'成长册':'作品集';
   $('turn').hidden = pet && !art.spatial;
-  $('engine').textContent = (art.spatial?'拖动可旋转 · ':'')+'语音只在本机处理 · 可点 💬 打字';
+  const privacy='语音留在本机 · 联网聊天仅传文字';
+  $('engine').textContent = (art.spatial?'拖动可旋转 · ':'')+privacy;
   function save() {
     try {
       localStorage.setItem(key,JSON.stringify({progress:course.state,plan,history,row,current,music}));
@@ -55,7 +56,8 @@
   }
   const talk=window.HanziTalk;
   const passMark=window.EchoScore.threshold();
-  let turn=0, paused=false, stopClip, choices=[], rewardTimer, blockedDemo=false;
+  const lessonVoice=window.LessonSpeech;
+  let turn=0, paused=false, choices=[], rewardTimer, blockedDemo=false;
   function musicState() {
     $('music').setAttribute('aria-pressed',String(music));
     if (!music || paused || speaking || request || document.hidden || echo.busy()) track.pause();
@@ -66,13 +68,12 @@
     turn++;
     blockedDemo=false;
     if (echo.busy()) echo.cancel?.();
-    stopClip?.();
     if (speaking || talk?.speaking) talk?.stop();
     speaking=false;
     if (pet) art.react('idle');
     if (request) {
       request.abort(); request=null;
-      if (!temporary) $('engine').textContent='语音只在本机处理 · 可点 💬 打字';
+      if (!temporary) $('engine').textContent=privacy;
     }
     return turn;
   }
@@ -90,34 +91,14 @@
       }
     }
   }
-  function playClip(sound,[from,to],rate=1) {
+  async function demonstrate(text,rate=1) {
+    const id=turn;
     speaking=true; musicState();
-    return new Promise(resolve=>{
-      function end() {
-        if (stopClip!==end) return;
-        clearInterval(watch); clearTimeout(limit);
-        sound.onloadedmetadata=sound.onerror=sound.onended=null;
-        sound.pause(); stopClip=null; speaking=false;
-        resolve();
-      }
-      function start() {
-        sound.playbackRate=rate;
-        sound.currentTime=from;
-        sound.play().catch(error=>{
-          if (stopClip===end && error.name==='NotAllowedError') {
-            blockedDemo=true;
-            $('tip').textContent='轻点画面，就能听到示范。';
-          }
-          end();
-        });
-      }
-      const watch=setInterval(()=>{ if (!sound.seeking && !sound.paused && sound.currentTime>=to) end(); },16);
-      const limit=setTimeout(end,(to-from)*1000/rate+2500);
-      stopClip=sound.onended=sound.onerror=end;
-      if (sound.error) end();
-      else if (sound.readyState) start();
-      else sound.onloadedmetadata=start;
-    });
+    const ok=await lessonVoice.say(text,rate);
+    if (id!==turn) return;
+    speaking=false;
+    blockedDemo=!ok && !!talk?.local;
+    if (!ok && !document.hidden) $('tip').textContent=lessonVoice.unavailable();
   }
   const echo = window.createEcho({
     onChange(active) { if (active) track.pause(); },
@@ -292,13 +273,15 @@
   async function practice(id,cue='word') {
     if (id!==turn || document.hidden || echo.busy() || speaking || request) return;
     if (sheet.open || row.length===5 || paused && cue==='word') return musicState();
-    if (cue==='sentence') await playClip($('demo'),window.lessonSentences[task.text]);
-    if (id!==turn) return;
-    if (cue==='hint' || cue==='slow') {
-      const [a,,b]=window.snakeVoiceClips[task.pinyin];
-      await playClip($('spelling'),[a,b-.07],cue==='slow'?.74:1);
-    } else if (!task.blind) {
-      await playClip($('demo'),window.lessonReadings[task.pinyin]);
+    // 求助时先退出盲测再示范；即使隐藏的句子按钮被触发也不提前透露答案。
+    if (!task.blind) {
+      if (cue==='sentence' && !choices.length) await demonstrate(task.text);
+      if (id!==turn || document.hidden) return;
+      if (cue==='hint' || cue==='slow') {
+        await demonstrate(lessonVoice.spell(task.pinyin),cue==='slow'?.74:1);
+      } else {
+        await demonstrate(lessonVoice.word(task.pinyin));
+      }
     }
     if (id!==turn || document.hidden || sheet.open) return;
     if (paused || talk?.enabled===false || !echo.cancel || choices.length) return musicState();
@@ -430,11 +413,11 @@
       action('向右转',()=>perform('right')),action('返回作品集',$('shelf').onclick));
   }
 
-  function changePlan(next,suggested='') {
+  function changePlan(next) {
     const keep=plan.kind===next.kind && plan.theme===next.theme && row.length<5;
     plan=next;
     if (row.length===5) row.length=0;
-    if (!keep) current=course.next((plan.kind==='城堡' && !row.length?'门':'')+suggested+D.hints(plan));
+    if (!keep) current=course.next((plan.kind==='城堡' && !row.length?'门':'')+D.hints(plan));
     save(); render();
     if (task.blind || task.quiz) return `好呀，${D.name(plan)}！先自己试试眼前这一题。`;
     if (plan.kind==='城堡' && current==='门') return '好呀！先给城堡装上大门。这个字怎么读？';
@@ -448,15 +431,15 @@
     if (course.card(target).stage>=1) course.card(target).retry=true;
     save(); render();
   }
-  function chatLine(result,text,suggested,weak) {
+  function chatLine(text,weak) {
     if (lastStory?.lock && /后来|然后|接着|继续|接下来/.test(text)) {
       study(lastStory.lock);
       return `再读一读「${current}」，帮我打开魔法门吧！`;
     }
     const explicit=text.match(/(?:用|想学|教我读|教我认|我想读|学一下)(\p{Script=Han})(?:字|造句|[。！？]|$)/u)?.[1];
-    const intent=result?.reply || D.localReply(text);
-    const target=(intent==='复习' ? weak[0] : words.has(explicit) ? explicit : suggested) || current;
-    lastStory=D.story(result,text,lastStory,course.item(target));
+    const intent=D.localReply(text);
+    const target=(intent==='复习' ? weak[0] : words.has(explicit) ? explicit : current) || current;
+    lastStory=D.story(null,text,lastStory,course.item(target));
     if (lastStory.part===1) lastStory.lock=target;
     if (pet) art.react(lastStory.action);
     if (lastStory.reply==='复习' && !weak.length) return '暂时没有错题啦。我们继续认字吧！';
@@ -464,26 +447,38 @@
     if (explicit && !words.has(explicit)) return '这个字还不在我们的字卡里。先来读这一个吧！';
     return lastStory.line;
   }
-  // 造物页的闲聊也交给童话导演；只有许愿才允许改图纸。模型原文不显示、不入档。
+  function response(text,source) {
+    if (!temporary) $('engine').textContent=source==='deepseek'?'豆豆 · DeepSeek 文字对话 · 本机朗读':
+      source==='private'?'隐私提醒 · 未联网':'豆豆 · 预设提示';
+    if (text) $('line').textContent=text;
+  }
+  // 只有明确的建造、复习和选课要求可以修改游戏状态，聊天回答只用于显示和朗读。
   async function direct(text,wish) {
     closeSheet(false);
     const id=interrupt(), weak=course.weak();
-    const previous=lastStory ? `上一轮：${lastStory.reply}，${lastStory.friend}在${lastStory.place}找到${lastStory.treasure}。` : '';
-    const context=(wish ? `上张图纸：${D.name(plan)}。` : previous+`易错字：${weak.slice(0,12).join('')}。`)+
-      `儿童识字导学，只选425字库的字。当前字：${current}。提示字：${[...hints()].filter(ch=>words.has(ch)).join('')}`;
     const control=request=new AbortController();
-    if (!temporary) $('engine').textContent='正在请本机小导演想一想…';
+    if (!temporary) $('engine').textContent='豆豆正在想一想…';
     musicState();
-    const result=await D.ask(wish?'build':'pet',text,context,control.signal);
-    if (id!==turn || control.signal.aborted) return;
+    if (!wish && !/复习(?:我)?读错|复习错字|^(?:教我读|教我认|我想学|学一下).字?$/.test(text)) {
+      try {
+        const reply=await talk.ask(text,control.signal);
+        if (id!==turn || control.signal.aborted) return;
+        request=null;
+        response(reply.answer,reply.source);
+        if (reply.answer) await say(reply.answer);
+        practice(id);
+        return;
+      } catch {
+        if (id!==turn || control.signal.aborted) return;
+      }
+    }
     request=null;
-    if (!temporary) $('engine').textContent=result?'✦ 本机 AI 已回应 · 不保存录音':'本机 AI 未连接 · 使用内置玩法';
-    const suggested=words.has(result?.word)?result.word:'';
+    if (!temporary) $('engine').textContent=wish?'本机解析图纸 · 不保存录音':'豆豆 · 预设提示';
     if (wish) {
       const onlyColor=text.match(/(?:换成|改成|变成|换为|改为)(红|蓝|绿|金|紫|粉)色?$/);
-      const next=onlyColor?{...plan,color:onlyColor[1]+'色'}:result?D.plan(result,plan):D.localPlan(text,plan);
-      await say(next?changePlan(next,suggested):'想造城堡、火车还是树屋？再说一次吧。');
-    } else await say(chatLine(result,text,suggested,weak));
+      const next=onlyColor?{...plan,color:onlyColor[1]+'色'}:D.localPlan(text,plan);
+      await say(next?changePlan(next):'想造城堡、火车还是树屋？再说一次吧。');
+    } else await say(chatLine(text,weak));
     practice(id);
   }
   function spokenChoice(name,heard) {
@@ -513,10 +508,14 @@
     ['sleep',/^(?:睡觉|睡一会儿?)$/]
   ];
   function isWish(text) {
-    if (pet || /故事|造句|怎么读|想学|为什么|是什么|^我喜欢|[吗呢]$/.test(text)) return false;
-    return /许愿|愿望是|建造|我要造|我想造|搭一|盖一|换成|改为|改成|换个颜色/.test(text) ||
-      /^(?:我要一|我想要一|我想建|帮我造|造个|造一)/.test(text) ||
-      [...Object.keys(D.kinds),...Object.keys(D.themes),...Object.keys(D.colors)].some(k=>text.includes(k));
+    if (pet || /故事|造句|怎么|想学|为什么|什么|多高|多大|哪里|哪儿|几岁|谁|^我喜欢|[吗呢]$/.test(text)) return false;
+    // “今天我看见火车了”是聊天，只有明确的愿望或简短图纸名称才启动建造。
+    const request=text.replace(/^(?:小龙)?豆豆/,'').replace(/^(?:请你?|帮我)/,'');
+    if (/^(?:许愿|愿望是|我的愿望是|建造|我要造|我想造|搭一|盖一|换成|改为|改成|换个颜色|我要一|我想要一|我想建|帮我造|造个|造一|我想坐)/.test(request)) return true;
+    const label=request.replace(/^(?:我想要|我要|我想|我选|换个|换一[辆座艘个棵])/,'').replace(/^(?:那个|这个)/,'')
+      .replace(/[的吧呀啦哦]/g,'');
+    const parts=[...Object.keys(D.colors),...Object.keys(D.themes),...Object.keys(D.kinds)];
+    return !!label && !parts.reduce((rest,part)=>rest.replace(part,''),label);
   }
   function isChat(text) {
     // 不把“我会读了”、拼音碎片、单字和重复的读音当作闲聊。
@@ -630,7 +629,7 @@
     if (text) submit(text); else practice(id);
   };
   render();
-  talk?.bind({handle:(text,heard)=>handle(text,heard),context,paused:()=>paused,handlesRest:true,
+  talk?.bind({handle:(text,heard)=>handle(text,heard),context,response,paused:()=>paused,handlesRest:true,
     speaking(active) {if (pet) art.react(active?'talk':'idle');}});
   say(row.length===5 ? pet?'五颗果子都吃光啦！还要继续吗？':'作品已收藏！说“表演”，看看它会做什么！' :
     pet?'我是豆豆！喂我汉字果，我就能长大。你也可以和我聊天哦！':'告诉我想造什么吧！试试说：“我要一座恐龙城堡。”',false);

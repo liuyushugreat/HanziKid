@@ -198,6 +198,7 @@ window.EchoScore=(()=>{
   const flat=py=>py.normalize('NFD').replace(/[\u0300\u0301\u0304\u030c]/g,'');
   // 不用“是否含有答案”判断孩子在干什么。所有页面先处理这些独立的话语。
   function intent(raw) {
+    if (/^(?:小龙)?豆豆$/.test(raw)) return '';
     const text=String(raw||'').replace(/[\s\p{P}]/gu,'').replace(/^[嗯呃唔]+/,'')
       .replace(/^(?:小龙)?豆豆/,'').replace(/^(?:请你?|帮我)/,'').replace(/[呀吧哦啦]+$/,'');
     if (/^(?:我想想(?:看)?|让我想想|我知道了?|我会了?|等一下|我再来|我再试试|不对|啊|呃|嗯|哦)*$/.test(text)) return 'wait';
@@ -207,7 +208,7 @@ window.EchoScore=(()=>{
     if (/^(?:返回|不读了|退出(?:跟读|游戏)?)$/.test(text)) return 'back';
     if (/^(?:再|读|说|再读|再说)?慢(?:一点儿?|点儿?|些|一些)?(?:读|说|再读一遍)?$|^慢慢读$/.test(text)) return 'slow';
     if (/^(?:再|重新)?(?:读|念|听|说)(?:一遍|一次|一下|一听|一读)$|^再来一次$/.test(text)) return 'repeat';
-    if (/不会(?:读|念|拼)?|不认识|怎么(?:读|念|拼)|帮帮我|给我?个?提示|听拼读|^提示$|没听清/.test(text)) return 'help';
+    if (/^(?:(?:这(?:个字|个|句(?:话)?|一题|题|字))?(?:我)?(?:还)?(?:不会(?:读|念|拼)?|不认识|怎么(?:读|念|拼)|没听清)|帮帮我|给我?个?提示|听拼读|提示)$/.test(text)) return 'help';
     return '';
   }
   // SenseVoice 有时把声母、韵母也写成汉字（如「鸡衣啊家」）。

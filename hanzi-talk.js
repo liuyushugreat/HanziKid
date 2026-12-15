@@ -6,7 +6,7 @@
   const bar=document.createElement('button');
   bar.id='tutorMic';
   bar.type='button';
-  bar.title='关闭或打开语音陪学 · 仅在本机处理';
+  bar.title='关闭或打开语音陪学 · 录音仅在本机处理，联网聊天仅传文字';
   bar.innerHTML='<span>🎙</span><b></b>';
   const caption=document.createElement('div');
   caption.id='tutorCaption';
@@ -16,7 +16,23 @@
   quiet.id='tutorQuiet';
   quiet.textContent='关闭陪学';
   quiet.hidden=true;
-  document.body.append(bar,quiet,caption);
+  const profile=document.createElement('button');
+  profile.id='tutorProfile';
+  profile.type='button';
+  profile.textContent='主角声音';
+  profile.hidden=!local;
+  const dialog=document.createElement('dialog');
+  dialog.id='tutorSetup';
+  dialog.innerHTML=`<h2>让豆豆记住我的声音</h2>
+    <p>请家长陪同，让小朋友自己读三句话。只在本机内存中比对，不保存录音。服务重启后需重新登记。</p>
+    <p id="tutorPrivacy"></p><strong role="status"></strong>
+    <div><button type="button" data-start>开始登记</button><button type="button" data-clear>忘记声音</button><button type="button" data-close>返回游戏</button></div>`;
+  document.body.append(bar,quiet,caption,profile,dialog);
+  let registration, profileState, lastUnknown=0;
+  const info=dialog.querySelector('strong'), begin=dialog.querySelector('[data-start]'),
+    forget=dialog.querySelector('[data-clear]');
+  const samplesToRead=['蓝蓝的天空飘着白云。','小兔子和我一起去公园玩。','我喜欢看天上亮亮的星星。'];
+  const conversation=local?crypto.randomUUID().replaceAll('-',''):'';
   let enabled=local, blocked=false, suspended=false, page, stream, ctx, node, pending, generation=0;
   let speech, owner, dispatching=false, lastCaption, after=0, ambientRequest;
   let permission, retryTimer, reminderTimer, muteTimer, micNotice, lastChat=0, denied=false;
@@ -32,6 +48,7 @@
   function paint() {
     const active=stream?.getAudioTracks()[0]?.readyState==='live';
     quiet.hidden=!(enabled && (blocked || pending && !active));
+    profile.hidden=!local || dialog.open || !quiet.hidden;
     const text=blocked?'打开麦克风':suspended?'点我开始':!enabled&&!active?'开启陪学':
       speech||playing.size?'正在说':dispatching||owner&&!owner.receive?'想一想':active?'正在听':'准备听';
     bar.lastChild.textContent=text;
@@ -41,9 +58,10 @@
   }
   // 对话框进入浏览器顶层后，也要能够立即关麦。
   function mount() {
-    const top=[...document.querySelectorAll('dialog[open]')].at(-1);
+    const top=dialog.open?dialog:[...document.querySelectorAll('dialog[open]')].at(-1);
     const parent=top || document.body;
-    if (bar.parentNode!==parent) parent.append(bar,quiet,caption);
+    if (bar.parentNode!==parent) parent.append(bar,quiet,caption,profile);
+    profile.hidden=!local || dialog.open || !quiet.hidden;
   }
   new MutationObserver(mount).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
   function suppress(ms=260) {
@@ -97,27 +115,18 @@
     suppress(); paint(); page?.speaking?.(true);
     try {
       const ac=audioContext();
-      let buffer,clip;
-      try {
-        const res=await post('/tts',{text:String(text).slice(0,100)},signal,30000);
-        buffer=await ac.decodeAudioData(await res.arrayBuffer());
-      } catch (err) {
-        // 模型还在预热时，使用随游戏分发的「请打开麦克风」录音。
-        if (!options.mic || signal.aborted) throw err;
-        const res=await fetch(host+'/echo-voice.mp3',{signal,redirect:'error',credentials:'omit'});
-        buffer=await ac.decodeAudioData(await res.arrayBuffer());
-        clip=window.echoVoiceClips.mic;
-      }
+      const res=await post('/tts',{text:String(text).slice(0,100)},signal,60000);
+      const buffer=await ac.decodeAudioData(await res.arrayBuffer());
       if (signal.aborted || document.hidden || ac.state!=='running') return false;
       const source=ac.createBufferSource();
       source.buffer=buffer;
-      source.playbackRate.value=Math.max(.65,Math.min(1.35,Number(options?.rate)||1));
+      source.playbackRate.value=Math.max(.5,Math.min(1.35,Number(options?.rate)||1));
       source.connect(ac.destination);
       await new Promise(resolve=>{
         source.onended=resolve;
         signal.addEventListener('abort',()=>{source.stop(); resolve();},{once:true});
-        if (clip) source.start(0,clip[0],clip[1]-clip[0]);
-        else source.start();
+        source.start();
+        options.onStart?.(buffer.duration/source.playbackRate.value);
       });
       return !signal.aborted;
     } catch { return false; }
@@ -137,38 +146,49 @@
     [/星星|月亮/,'天上有什么在眨眼睛？','星']
   ];
   const topic=han=>topics.find(([re])=>re.test(han));
-  // 先用本机大模型判断意图，再从小朋友可以听的短句里选。只允许复习课内字。
+  // 仅在本机分流为聊天后发送短文本，不序列化整份听写结果、录音或声纹。
+  const companion=heard=>heard?.speaker==='other' ||
+    /我是(?:孩子的|他的|她的)?(?:家长|爸爸|妈妈|爷爷|奶奶|老师)/.test(heard?.han||'');
+  async function ask(text,signal,adult=false) {
+    const where=page?.context?.() || {};
+    const target=[...String(where.target||'')].filter(c=>lessons.has(c)).slice(0,18).join('');
+    const res=await post('/tutor',{text:text.slice(0,100),target,blind:!!where.blind,adult,conversation},signal,18000);
+    return res.json();
+  }
   async function coach(heard,signal) {
     if (!local || signal.aborted || document.hidden || !heard?.han || heard.han.length<2 || paused()) return;
     const where=page?.context?.() || {};
     const safe=where.blind?'':[...String(where.target||'')].filter(c=>lessons.has(c)).slice(0,18).join('');
     const link=where.blind?null:topic(heard.han);
-    const ask=heard.han.match(/(?:用|请教我|教我读|说说|我想学)(.)字?(?:造句|说句话|怎么读)?$/u)?.[1];
-    const question=/[？?]|为什么|怎么|什么|[吗呢]$/.test(heard.text);
-    if (!question && !link && !ask && performance.now()-lastChat<10000 && lastChat) return;
-    let choice;
+    const requested=heard.han.match(/(?:用|请教我|教我读|说说|我想学)(.)字?(?:造句|说句话|怎么读)?$/u)?.[1];
+    const question=/[？?]|为什么|怎么|什么|[吗呢]$|然后|后来|还有|接着|豆豆/.test(heard.text);
+    const adult=companion(heard);
+    if (!question && !adult && !link && !requested && performance.now()-lastChat<3200 && lastChat) return;
+    let result;
     try {
-      const res=await post('/dream/coach',{text:heard.text.slice(0,100),context:`场景：${where.scene}。当前学习目标：${safe}。${link?'相关字：'+link[2]:''}`},signal);
-      choice=await res.json();
-    } catch { choice={intent:/累|困/.test(heard.han)?'休息':'鼓励'}; }
-    if (signal.aborted || document.hidden || paused() || choice.intent==='忽略' || speech) return;
+      result=await ask(heard.text,signal,adult);
+    } catch { /* 连接失败时用当前课程提示。 */ }
+    if (signal.aborted || document.hidden || paused() || speech || result?.answer==='') return;
     if (where.target!==page?.context?.()?.target) return;
-    const line={安慰:'没关系，我陪着你。',夸奖:'你刚才很认真！',换个方法:'我们换个玩法。',
-      休息:'好呀，先休息一下。想继续时喊我吧！',闲聊:'听起来很有趣呀！',
-      提示:'我们慢慢来。',打招呼:'你好，我是豆豆！'}[choice.intent] || '我在听呢。';
-    const goal=safe.includes(choice.word) && choice.word && !where.blind?`「${choice.word}」`:'这个字';
-    const prompt={读字:`试着读一读${goal}吧。`,听音:'听一听，再找出对应的字。',看形:`仔细看看${goal}的样子。`,
-      跟读:'跟我一起读一遍吧。',休息:'准备好再继续。'}[choice.guide] || '我们再试一次吧。';
-    const friend={火车:'小火车',城堡:'小城堡',小龙:'豆豆',星星:'小星星',果子:'汉字果'}[choice.game];
-    const play=choice.intent==='换个方法' && friend ? `让${friend}来当听众！`:'';
-    let reply=line+play+(choice.intent==='休息'?'':prompt);
-    if (where.blind) reply='我在呢！先自己试一试。想听示范，可以说“给我提示”。';
-    else if (ask && lessons.has(ask)) reply=`「${ask}」藏在这句里：${lessons.get(ask)}`;
+    let reply='我在听呢，我们再看看眼前这道题吧。';
+    if (result?.answer) reply=result.answer;
+    else if (adult) reply='请陪小朋友一起看看这个字，让小朋友自己读一读。';
+    else if (where.blind) reply='我在呢！先自己试一试。想听示范，可以说“给我提示”。';
+    else if (requested && lessons.has(requested)) reply=`「${requested}」藏在这句里：${lessons.get(requested)}`;
     else if (link && lessons.has(link[2])) reply=link[1]+`我们来找找「${link[2]}」字！`+
       (safe && !safe.includes(link[2])?'先把眼前这一题读完吧。':'');
     lastChat=performance.now();
+    page?.response?.(reply,result?.source);
     message(reply);
     await say(reply);
+  }
+  async function invite(heard,signal) {
+    if (performance.now()-lastUnknown<5000 && lastUnknown) return;
+    lastUnknown=performance.now();
+    const text=companion(heard)?'请陪小朋友一起看看这个字，让小朋友自己来读吧。':
+      '我没听清是谁。小朋友，先说“我来读”，再读这个字吧。';
+    message(text);
+    if (!signal.aborted) await say(text);
   }
   async function handle(heard,signal,input) {
     if (!heard?.han || document.hidden || signal.aborted) return false;
@@ -178,6 +198,18 @@
       disable(); return true;
     }
     if (paused() && !['resume','back'].includes(kind) && !/^(?:继续|关闭|返回|退出)/.test(heard.han)) return true;
+    if (!kind && (companion(heard) || heard.speaker==='unknown')) {
+      const target=String(page?.context?.()?.target||'').replace(/[^\u3400-\u9fff]/g,'');
+      const answer=heard.han.replace(/^(?:我来读|我选|选择|选|答案是|这个字读)/,'');
+      if (answer.length===1 || answer && target.includes(answer) || /^第?[一二三四五六七八九](?:个字|个|号|张|只)$/.test(answer)) {
+        await invite(heard,signal);
+        return true;
+      }
+      if (companion(heard)) {
+        await coach(heard,signal);
+        return true;
+      }
+    }
     const text=kind==='pause'?'暂停':kind==='resume'?'继续':heard.text;
     const done=await page?.handle?.(text,heard,input);
     if (kind==='pause' && done && !signal.aborted && !document.hidden && !page?.handlesRest) {
@@ -200,7 +232,7 @@
   }
   function processAudio(e) {
     if (speech || playing.size || document.hidden || performance.now()<after ||
-        (owner ? !owner.receive : !enabled || dispatching)) return reset();
+        (dialog.open ? !registration?.listening : owner ? !owner.receive : !enabled || dispatching)) return reset();
     const values=e.inputBuffer.getChannelData(0), rate=e.inputBuffer.sampleRate;
     let energy=0;
     for (const v of values) energy+=v*v;
@@ -211,7 +243,7 @@
     chunks.push(values.slice()); frames+=values.length;
     owner?.level?.(Math.min(100,rms*1150));
     if (!voiced && frames>rate*.24) frames-=chunks.shift().length;
-    const gap=owner?.sentence ? 1.32 : owner ? .94 : .73;
+    const gap=dialog.open || owner?.sentence ? 1.32 : owner ? .94 : .73;
     if (voiced && (frames-last>rate*gap || frames>rate*(owner?.sentence ? 26 : 12))) flush();
   }
   function flush() {
@@ -221,6 +253,10 @@
     let i=0;
     for (const part of chunks) { samples.set(part,i); i+=part.length; }
     reset();
+    if (dialog.open) {
+      if (registration?.listening) registerAudio(samples,rate,registration);
+      return;
+    }
     const pendingTurn=owner;
     if (pendingTurn?.receive) {
       const receive=pendingTurn.receive;
@@ -285,6 +321,11 @@
     },delay);
   }
   function disconnected() {
+    if (registration) {
+      registration.abort();registration=null;stop();
+      begin.hidden=false;
+      info.textContent='麦克风已断开，连接后请重新开始。';
+    }
     blocked=true;
     release();
     if (!enabled) return owner?.lost?.();
@@ -349,6 +390,7 @@
     paint();
   }
   function disable() {
+    if (dialog.open) dialog.close();
     enabled=false; blocked=false; suspended=false;
     clearNotices();
     try { localStorage.setItem(key,'off'); } catch {}
@@ -363,7 +405,7 @@
   bar.onclick=()=>{
     if (suspended && ctx && !blocked) { ctx.resume().then(()=>{suspended=false;paint();}); return; }
     if (enabled && !blocked || stream) return disable();
-    if (!local) return message('请双击「启动语音版.cmd」，开启免按键陪学。');
+    if (!local) return message('正在重新连接本机语音服务。');
     const retry=blocked;
     enabled=true;
     try { localStorage.setItem(key,'on'); } catch {}
@@ -378,6 +420,7 @@
   document.addEventListener('pointerdown',unlock,true);
   document.addEventListener('keydown',unlock,true);
   function leave() {
+    if (dialog.open) dialog.close();
     clearNotices();
     owner?.lost?.(); stop(); release();
     if (ctx) { ctx.close().catch(()=>{}); ctx=null; }
@@ -395,10 +438,78 @@
   }
   window.addEventListener('pagehide',leave);
   window.addEventListener('pageshow',start);
+  function showProfile(state) {
+    profileState=state;
+    profile.textContent=state?.enrolled?'已认主角':'主角声音';
+    begin.hidden=!state?.available || state.enrolled;
+    forget.hidden=!state?.count;
+    info.textContent=!state?.available?'说话人模型暂不可用。':state.enrolled?
+      '登记好了！短音听不清时，试试说“我来读”再读这个字。':`已读 ${state.count} / ${state.needed} 句。请在安静的地方开始。`;
+  }
+  async function prepare() {
+    try {
+      const data=await (await post('/prepare',{},new AbortController().signal)).json();
+      dialog.querySelector('#tutorPrivacy').textContent=data.chat==='configured'?
+        '聊天文字和近期上下文由 DeepSeek 处理，请勿说出隐私信息。':'联网聊天未启用或暂不可用，当前使用预设提示。';
+      if (!registration) showProfile(data.speaker);
+    } catch { message('本机语音正在连接，请稍候。'); }
+  }
+  async function registerPrompt(job) {
+    const line=samplesToRead[profileState.count];
+    info.textContent=`请跟豆豆读：${line}`;
+    await say(line);
+    if (job.signal.aborted || !dialog.open) return;
+    reset();
+    info.textContent=`正在听第 ${profileState.count+1} 句：${line}`;
+    job.listening=true;
+  }
+  async function registerAudio(samples,rate,job) {
+    job.listening=false;
+    try {
+      const res=await post('/speaker/enroll',convert(samples,rate),job.signal);
+      const state=await res.json();
+      if (job.signal.aborted) return;
+      showProfile(state);
+      if (state.enrolled || !state.available) {
+        registration=null;
+        if (state.enrolled) await say('记住啦！你就是今天的小主角。');
+        return;
+      }
+      begin.hidden=forget.hidden=true;
+      if (!state.accepted) await say('请一个人慢慢说完整句话哦。');
+      if (!job.signal.aborted) await registerPrompt(job);
+    } catch {
+      if (!job.signal.aborted) {registration=null; info.textContent='暂时没有连上，请再试一次。';begin.hidden=false;}
+    }
+  }
+  profile.onclick=()=>{
+    if (speech || dispatching || owner && !owner.receive) return message('等豆豆说完再试一下吧。');
+    reset();dialog.showModal();prepare();
+  };
+  begin.onclick=async()=>{
+    if (registration || !profileState?.available) return;
+    const job=registration=new AbortController();
+    begin.hidden=forget.hidden=true;
+    try {
+      await ensure(true);
+      if (!job.signal.aborted) await registerPrompt(job);
+    } catch { registration=null; begin.hidden=false; info.textContent='请先允许使用麦克风。'; }
+  };
+  forget.onclick=async()=>{
+    if (!confirm('忘记小主角的声音？学习进度不会改变。')) return;
+    try { showProfile(await (await post('/speaker/clear',{},new AbortController().signal)).json()); }
+    catch {info.textContent='清除失败，请重试。';}
+  };
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+  dialog.onclose=()=>{
+    registration?.abort();registration=null;stop();reset();
+    if (!enabled && !owner) release();
+  };
+  if (local) prepare();
   window.HanziTalk={bind(options){page=options;start();},say,stop,watch,claim,free,ensure,flush,paint,
     get enabled(){return enabled && !blocked;},get local(){return local;},
-    get offline(){return enabled && blocked;},get capturing(){return voiced>0;},
-    topic,disable,
+    get offline(){return enabled && blocked;},get capturing(){return voiced>0 || dialog.open;},
+    topic,disable,ask,companion,invite,
     get speaking(){return !!speech;},recognize,handle,coach,message};
   paint();
 })();

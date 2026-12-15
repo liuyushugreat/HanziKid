@@ -11,11 +11,11 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,check
     field.append(hole);
     return hole;
   });
-  // 每段配音在 mole-voice.mp3 中的起止秒数；静音时也留出看反馈的时间。
+  // 即使静音或本机语音尚未就绪，也留出看反馈动画的时间。
   const lines={
-    start:{text:'小朋友考试啦！',clip:[.318,1.769],min:850},
-    ouch:{text:'哎呀！',clip:[1.994,2.558],min:520},
-    win:{text:'胜利啦！',clip:[2.783,3.548],min:930},
+    start:{text:'小朋友考试啦！',min:850},
+    ouch:{text:'哎呀！',min:520},
+    win:{text:'胜利啦！',min:930},
     miss:{text:'再听一听，试试看！',min:950}
   };
   let gate,target,mode,resumeMode,timer,hammerTimer,attempts,chosen,hasVoice;

@@ -14,6 +14,15 @@ build/
 *.log
 
 # 本机 AI、识别模型、虚拟环境与个人数据，不随游戏分发
+.env*
+*.dpapi
+*.key
+*.secret
+private/
+**/credentials.*
+*.npy
+*.npz
+speaker/
 __pycache__/
 *.pyc
 .venv/

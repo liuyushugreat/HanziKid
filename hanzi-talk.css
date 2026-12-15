@@ -6,6 +6,24 @@ body #tutorMic,body #echo #tutorMic {
 }
 body #tutorMic[data-active=on],body #echo #tutorMic[data-active=on] {background:#066258}
 body #tutorMic span {font-size:18px;color:#ffdf60}
+body #tutorProfile:not([hidden]),body #echo #tutorProfile:not([hidden]) {
+  position:fixed;z-index:9998;bottom:max(8px,env(safe-area-inset-bottom));left:126px;
+  border:2px solid white;border-radius:24px;color:white;background:#57379b;padding:6px 12px;
+  min-height:34px;width:auto;height:auto;box-shadow:0 2px 5px #20134066;
+  font:800 14px/1.35 "Microsoft YaHei",sans-serif;
+}
+body #tutorSetup {
+  width:min(88vw,470px);max-height:90dvh;overflow:auto;padding:24px 24px 60px;
+  margin:auto;border-radius:28px;border:4px solid #4a2879;background:#fff9e4;color:#352055;
+  font:600 16px/1.6 "Microsoft YaHei",sans-serif;text-align:left;
+}
+#tutorSetup::backdrop {background:#1508329c}
+#tutorSetup h2 {margin:0;font-size:23px}
+#tutorSetup strong {display:block;padding:12px;border-radius:12px;background:#e0f6ec;color:#05554a;font-size:19px}
+#tutorSetup > div {display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+#tutorSetup > div button {background:#563172;color:white;padding:9px 14px;border-radius:18px;border:0;font:inherit}
+#tutorSetup > div [data-start] {background:#086454}
+body #tutorProfile[hidden],body #tutorSetup [hidden] {display:none}
 body #tutorQuiet:not([hidden]),body #echo #tutorQuiet:not([hidden]) {
   position:fixed;bottom:8px;left:135px;z-index:9998;width:auto;height:auto;
   border:2px solid white;border-radius:20px;padding:6px 10px;background:#563172;
@@ -19,5 +37,6 @@ body #tutorQuiet:not([hidden]),body #echo #tutorQuiet:not([hidden]) {
 }
 @media(max-width:740px),(max-height:530px) {
   body #tutorMic b { display:none }
+  body #tutorProfile:not([hidden]),body #echo #tutorProfile:not([hidden]) {left:48px;bottom:3px;padding:3px 7px;font-size:12px}
   body #tutorMic,body #echo #tutorMic {padding:3px 7px;bottom:3px;left:3px}
 }

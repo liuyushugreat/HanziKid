@@ -17,11 +17,12 @@
   var progressTotal = $('progressTotal');
 
   const talk = window.HanziTalk;
+  const {word, say, unavailable} = window.LessonSpeech;
   const passMark = window.EchoScore.threshold();
   const allCards = [];
   const words = new Map();
   let selected, autoPlaying = false, paused = null;
-  let playback = 0, tracker, nextTimer, cancelClip;
+  let playback = 0, tracker, nextTimer;
   const echo = window.createEcho({onChange(busy) { if (busy) stopSpeech(); }});
 
   /* ---------- 已掌握进度 ---------- */
@@ -41,51 +42,10 @@
   }
 
   /* ---------- 语音 ---------- */
-  async function say(text) {
-    try { return await talk?.say(text); }
-    catch { return false; }
-  }
-
-  // 合成只接收文字。单字必须按原句的带调拼音取音，不能让合成器猜多音字。
-  const audio = new Audio('lesson-voice.mp3');
-  talk?.watch?.(audio);
-  function playClip(times, rate, track) {
-    if (!times || audio.error) return Promise.resolve(false);
-    const [from, to] = times;
-    return new Promise(resolve => {
-      function finish(ok) {
-        if (cancelClip !== fail) return;
-        clearInterval(watch);
-        clearTimeout(timeout);
-        audio.onloadedmetadata = audio.onerror = audio.onended = null;
-        audio.pause();
-        cancelClip = null;
-        resolve(ok);
-      }
-      const fail = cancelClip = () => finish(false);
-      const timeout = setTimeout(fail, (to - from) * 1000 / rate + 4000);
-      const watch = setInterval(() => {
-        if (audio.paused || audio.seeking) return;
-        if (audio.currentTime >= to) finish(true);
-        else track?.((audio.currentTime - from) / (to - from));
-      }, 25);
-      function start() {
-        audio.playbackRate = rate;
-        audio.currentTime = from;
-        audio.play().catch(fail);
-      }
-      audio.onerror = fail;
-      audio.onended = () => finish(audio.currentTime >= to - 0.05);
-      if (audio.readyState) start();
-      else audio.onloadedmetadata = start;
-    });
-  }
-
   function stopSpeech() {
-    // 取消后，旧合成返回 false 也不能再启动录音或推进连读。
+    // 取消后，迟到的合成和进度回调都不能推进连读。
     playback++;
     talk?.stop();
-    cancelClip?.();
     clearInterval(tracker);
     clearTimeout(nextTimer);
     autoPlaying = false;
@@ -237,22 +197,20 @@
 
   /* ---------- 朗读 ---------- */
   async function playSentence(card, text, id, rate) {
-    const times = window.lessonSentences?.[text];
     const length = card._posMap.length;
     const track = fraction => highlightUnitAt(card, Math.min(length - 1, Math.floor(fraction * length)));
-    track(0);
-    if (talk && rate === 1) {
-      // 合成接口没有逐字时间戳，参考同一句的教学配音时长估算位置。
-      const duration = times ? (times[1] - times[0]) * 1000 : length * 300;
+    // 等到实际开始播放再估算逐字进度，不把模型预热和合成时间算进去。
+    const ok = await say(text, rate, seconds => {
+      if (id !== playback) return;
+      const duration = seconds > 0 ? seconds * 1000 : length * 300 / rate;
       const start = performance.now();
-      tracker = setInterval(() => track((performance.now() - start) / duration), 80);
-      const ok = await say(text);
-      if (id !== playback) return false;
-      clearInterval(tracker);
-      if (ok) return true;
       track(0);
-    }
-    return playClip(times, rate, track);
+      tracker = setInterval(() => {
+        if (id === playback) track((performance.now() - start) / duration);
+      }, 50);
+    });
+    if (id === playback) clearInterval(tracker);
+    return ok;
   }
 
   async function read(target, continuous = false, slow = false) {
@@ -270,7 +228,7 @@
       : `第 ${card._index + 1} 句 · ${item.text}`;
     statusBar.textContent = '🔊 ' + label;
     const rate = slow ? Math.min(.75,Number(rateRange.value)) : Number(rateRange.value);
-    const ok = unit ? await playClip(window.lessonReadings?.[item.pinyin], rate)
+    const ok = unit ? await say(word(item.pinyin), rate)
       : await playSentence(card, item.text, id, rate);
     if (id !== playback) return;
     card.classList.remove('speaking');
@@ -283,7 +241,7 @@
     autoPlaying = false;
     updatePlayButton();
     if (!ok) {
-      statusBar.textContent = '暂时听不到示范，请点一下朗读，或检查教学配音文件。';
+      statusBar.textContent = unavailable();
       return;
     }
     const prompt = '直接跟读，或说「' + (unit ? '下一个字' : '下一句') + '」。';
@@ -432,7 +390,7 @@
       if (pinyinToggle.checked !== /^(?:显示|打开)/.test(cmd)) pinyinToggle.click();
     } else if (/^(?:游戏|拼字游戏|汉字方块世界|方块世界)$/.test(destination)) {
       document.querySelector('.play-links .craft-link').click();
-    } else if (/^(?:(?:AI)?魔法宠物|宠物|小龙|豆豆)$/i.test(destination)) {
+    } else if (/^(?:(?:AI)?魔法宠物|宠物|小龙)$/i.test(destination) || destination==='豆豆' && destination!==cmd) {
       document.querySelector('.pet-link').click();
     } else if (/^(?:造物|创造|语音造物|(?:语音)?创造世界|建造世界)$/.test(destination)) {
       document.querySelector('.wish-link').click();

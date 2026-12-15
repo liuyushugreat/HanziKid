@@ -26,7 +26,7 @@ def call(path, payload=None):
 
 def test():
     health = call("/health")
-    assert all(health[k] for k in ("tts", "vad", "llm", "game")), health
+    assert all(health[k] for k in ("tts", "vad", "game")), health
     assert not call("/listen", bytes(64000))["voice"]
     noise = np.random.default_rng(0).normal(0, 200, 32000).astype("<i2")
     assert not call("/listen", noise.tobytes())["voice"]
@@ -38,13 +38,10 @@ def test():
                         np.arange(len(samples)), samples).astype("<i2")
     heard = call("/listen", pcm.tobytes())
     assert heard["voice"] and "蓝色" in heard["han"] and "火车" in heard["han"], heard
-    plan = call("/dream/build", {"text": heard["text"], "context": "上张图纸：绿色恐龙城堡。"})
-    assert plan["kind"] == "火车" and plan["color"] == "蓝色" and plan["theme"] == "星空", plan
-    story = call("/dream/pet", {"text": "豆豆，讲一个小兔子的故事。", "context": "当前字：小。"})
-    assert story["reply"] in ("故事", "探险"), story
-    coach = call("/dream/coach", {"text": "这个字好难呀，我不会读。", "context": "当前学习目标：家。"})
-    assert coach["intent"] != "忽略", coach
-    print("OK: silence, noise, Serena, Silero, SenseVoice, Qwen3 build, pet and coach.")
+    # 仅检查本机隐私分流，不向外部服务发起对话；图纸和故事由 verify-adventure.js 测试。
+    private = call("/tutor", {"text": "我的密码是小星星。"})
+    assert private["source"] == "private" and "小星星" not in private["answer"]
+    print("OK: silence, noise, Serena, Silero, SenseVoice, local privacy filter.")
 
 
 if __name__ == "__main__":

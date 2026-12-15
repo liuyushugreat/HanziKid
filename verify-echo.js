@@ -56,7 +56,8 @@ for(const h of [speech('我知道，我知道，门门','wǒ zhī dào wǒ zhī 
 }
 for(const [han,kind] of Object.entries({嗯:'wait',我想想:'wait',我知道:'wait',不对我再来:'wait',
   我今天看见挖掘机了:'chat',我不会:'help',我累了:'pause',再读一遍:'repeat',再慢点:'slow',暂停:'pause',
-  嗯我想要那个绿色的恐龙城堡:'chat',向左转:'chat',换成蓝色:'chat'})){
+  嗯我想要那个绿色的恐龙城堡:'chat',向左转:'chat',换成蓝色:'chat',豆豆:'chat',
+  为什么企鹅不会飞:'chat',你会不会讲故事:'chat',这个字怎么读:'help',豆豆给我提示:'help'})){
   const h={han,text:han,pinyin:[...han].map(()=>'x'),voice:true,start:0,end:11000};
   assert.equal(E.classify(door,h),kind,han);assert.equal(E.combine(100,door,h),null,han);
 }

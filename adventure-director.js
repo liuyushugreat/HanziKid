@@ -1,4 +1,4 @@
-// 只让本机模型选择故事和图纸零件，不直接显示模型原文，不给它修改进度的能力。
+// 本机规则只选择预设故事和图纸零件，不修改学习进度。
 (() => {
   'use strict';
   const kinds = {城堡:'castle',火箭:'rocket',火车:'train',树屋:'tree',帆船:'ship',大桥:'bridge'};
@@ -43,7 +43,7 @@
     const pick = (list,value) => list.includes(value) ? value : list[Math.floor(Math.random()*list.length)];
     const friend = pick(friends,data?.friend || friends.find(x=>text.includes(x.slice(1))) || last?.friend);
     const place = pick(places,data?.place), treasure = pick(treasures,data?.treasure);
-    // 模型有时会照抄上轮所有选项。让续讲在本地推进，保留故事主角和线索。
+    // 续讲保留故事主角和线索。
     if (last && ['故事','探险'].includes(last.reply) && /后来|接着|然后|继续|再讲|接下来|好呀|想知道/.test(text)) {
       const part = ((last.part || 0)+1)%3;
       const next = place===last.place ? places[(places.indexOf(place)+1)%places.length] : place;
@@ -74,18 +74,5 @@
     return {friend,place,treasure,reply,line:lines[reply],action:data?.action==='飞翔'?'fly':
       ({唱歌:'dance',困倦:'sleep',安慰:'love',喜欢你:'love',开心:'dance'})[reply] || 'jump'};
   }
-  async function ask(mode,text,context,signal) {
-    if (location.protocol!=='file:' && location.origin!=='http://127.0.0.1:18765') return null;
-    try {
-      const res = await fetch('http://127.0.0.1:18765/dream/'+mode,{
-        method:'POST',credentials:'omit',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({text:text.slice(0,100),context:context.slice(0,180)}),
-        signal:AbortSignal.any([signal,AbortSignal.timeout(14500)])
-      });
-      if (!res.ok) return null;
-      const result = await res.json();
-      return result && typeof result==='object' ? result : null;
-    } catch { return null; }
-  }
-  window.AdventureDirector = {kinds,themes,colors,plan,localPlan,name,hints,localReply,story,ask};
+  window.AdventureDirector = {kinds,themes,colors,plan,localPlan,name,hints,localReply,story};
 })();

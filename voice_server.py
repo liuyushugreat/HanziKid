@@ -1,4 +1,4 @@
-"""Loopback-only recognizer for HanziKid. No recording files, network inference or log of speech."""
+"""Local-only voice pipeline. Only explicit chat text may leave via doudou_chat."""
 import json
 import html
 import os
@@ -14,8 +14,9 @@ import webbrowser
 import numpy as np
 from pypinyin import pinyin, Style
 import sherpa_onnx
+import doudou_chat
+import learner_voice
 import local_models
-from dream_ai import direct
 
 MODEL = Path(os.environ["LOCALAPPDATA"]) / "HanziKid/sensevoice"
 HOST, PORT = "127.0.0.1", 18765
@@ -29,8 +30,7 @@ ASSETS = {
            "adventure adventure-course adventure-director dream-art pet-art echo echo-score echo-refs "
            "echo-voice home home-art lesson-voice maze maze-art mole race-voice rocket snake snake-voice star-race"),
     "svg": ("image/svg+xml", "earth grass hand-berry hand-lemon mole-meadow"),
-    "mp3": ("audio/mpeg", "cheer-1 cheer-2 cheer-3 echo-voice lesson-voice maze-magic meadow mole-beat "
-            "mole-voice race-voice snake-voice turbo"),
+    "mp3": ("audio/mpeg", "maze-magic meadow mole-beat turbo"),
 }
 FILES = {f"{name}.{ext}": mime for ext, (mime, names) in ASSETS.items() for name in names.split()}
 RATE = 16000
@@ -97,7 +97,8 @@ def recognize(pcm, language, segment=False):
         model.decode_stream(stream)
         text = re.sub(r"<\|.*?\|>", "", stream.result.text).strip()
     han = "".join(re.findall(r"[\u3400-\u9fff]", text))
-    return {"voice": True, "start": start, "end": end, "text": text,
+    role = learner_voice.identify(samples) if segment else "unset"
+    return {"voice": True, "start": start, "end": end, "text": text, "speaker": role,
             "han": han, "pinyin": [s[0] for s in pinyin(han, style=Style.TONE)]}
 
 
@@ -113,7 +114,8 @@ class LocalVoice(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "null")  # file:// game and index
+        if self.path == "/health":
+            self.send_header("Access-Control-Allow-Origin", "null")  # file:// entry probe
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
@@ -187,8 +189,9 @@ class LocalVoice(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.respond(403, {})
         if self.path == "/health":
-            self.respond(200, {"engine": "HanziKid-SenseVoice", "rate": RATE, "dreams": True, "game": True,
-                               "llm": local_models.existing(), "vad": detector() is not None, "tts": local_models.ready.is_set()
+            self.respond(200, {"engine": "HanziKid-SenseVoice", "rate": RATE, "game": True,
+                               "chat": doudou_chat.cloud_state(), "speaker": learner_voice.status(),
+                               "vad": detector() is not None, "tts": local_models.ready.is_set()
                                and local_models.alive(local_models.tts)})
         else:
             try:
@@ -204,19 +207,29 @@ class LocalVoice(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.allowed() and self.path == "/import-progress":
             return self.import_progress()
-        if self.path in ("/listen", "/tts", "/dream/coach") and self.headers.get("Origin") not in (None, ORIGIN):
+        if self.headers.get("Origin") not in (None, ORIGIN):
             return self.respond(403, {})
-        if not self.allowed() or self.path not in ("/recognize", "/recognize/zh", "/listen", "/tts",
-                                                  "/dream/pet", "/dream/build", "/dream/coach"):
+        if not self.allowed() or self.path not in ("/recognize", "/recognize/zh", "/listen", "/tts", "/tutor",
+                                                  "/speaker/enroll", "/speaker/clear", "/prepare"):
             return self.respond(403, {})
         length = self.headers.get("Content-Length", "")
-        if self.path.startswith("/dream/") or self.path == "/tts":
+        if self.path in ("/tts", "/tutor", "/speaker/clear", "/prepare"):
             if (self.headers.get("Content-Type") != "application/json"
                     or not re.fullmatch(r"\d{1,4}", length) or not 1 <= int(length) <= 2048):
                 return self.respond(400, {})
             try:
                 data = json.loads(self.rfile.read(int(length)))
+                if not isinstance(data, dict):
+                    return self.respond(400, {})
+                if self.path == "/prepare":
+                    local_models.launch()
+                    return self.respond(200, {"chat": doudou_chat.cloud_state(), "speaker": learner_voice.status()})
+                if self.path == "/speaker/clear":
+                    return self.respond(200, learner_voice.clear())
+                if self.path == "/tutor":
+                    return self.respond(200, doudou_chat.chat(data))
                 if self.path == "/tts":
+                    local_models.launch()
                     sound = local_models.synthesize(data["text"])
                     self.send_response(200)
                     self.send_header("Content-Type", "audio/wav")
@@ -225,12 +238,10 @@ class LocalVoice(BaseHTTPRequestHandler):
                     self.end_headers()
                     self.wfile.write(sound)
                     return
-                result = direct(self.path.split("/")[-1], data)
             except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
                 return
             except Exception:
                 return self.respond(503, {})
-            return self.respond(200, result)
         if (self.headers.get("Content-Type") != "application/octet-stream"
                 or not re.fullmatch(r"\d{1,7}", length)
                 or not 3200 <= int(length) <= RATE * 2 * 45 or int(length) % 2):
@@ -239,6 +250,11 @@ class LocalVoice(BaseHTTPRequestHandler):
         if len(pcm) != int(length):
             return self.respond(400, {})
         try:
+            if self.path == "/speaker/enroll":
+                samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+                with LOCK:
+                    start, end = speech_region(samples)
+                return self.respond(200, learner_voice.enroll(samples[start:end]))
             result = recognize(pcm, "auto" if self.path == "/recognize" else "zh", self.path == "/listen")
         except Exception:
             return self.respond(503, {})
@@ -249,7 +265,8 @@ if __name__ == "__main__":
     with ThreadingHTTPServer((HOST, PORT), LocalVoice) as server:
         load_model("zh")
         detector()
-        local_models.launch()
+        if "--background" not in sys.argv:
+            local_models.launch()
         print(f"SenseVoice ready at {HOST}:{PORT}. Close this window to stop.", flush=True)
         if "--open" in sys.argv:
             webbrowser.open(Path(__file__).resolve().with_name("game.html").as_uri())

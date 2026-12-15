@@ -5,14 +5,14 @@
 >
 > 🐲 **AI 魔法宠物** 与 🏰 **语音创造世界** 各有一套完整的 425 字练习路线。任选一个就能练遍全部汉字，不需要先通过其他游戏。
 
-**[下载完整离线版 ZIP](https://github.com/liuyushugreat/HanziKid/archive/refs/heads/main.zip)** · 解压后打开 `index.html` 进入识字乐园，或打开 `game.html` 直接玩游戏。
+**[下载游戏源码 ZIP](https://github.com/liuyushugreat/HanziKid/archive/refs/heads/main.zip)** · 解压后打开 `index.html`、`game.html` 或 `adventure.html`。语音模型需另装，DeepSeek 对话需联网。
 
 <p align="center">
   <img src="https://img.shields.io/badge/适合年龄-3~8岁-orange" alt="适合年龄">
   <img src="https://img.shields.io/badge/句子-100句-blue" alt="句子">
   <img src="https://img.shields.io/badge/汉字-425个常用字-9cf" alt="汉字">
   <img src="https://img.shields.io/badge/语音-SenseVoice可选-green" alt="可选本机语音识别">
-  <img src="https://img.shields.io/badge/离线-可完全离线-important" alt="离线">
+  <img src="https://img.shields.io/badge/对话-DeepSeek文字-blue" alt="DeepSeek 文字对话">
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="license">
 </p>
 
@@ -22,7 +22,7 @@
 
 **HanziKid（儿童识字乐园）** 是一个面向 3–8 岁儿童的识字启蒙网页。我们把**汉语最常用的汉字**编进 **100 句朗朗上口、好玩好记的童谣式句子**里，并给每一个汉字都标注了**标准拼音**，配合**语音朗读**，让孩子"眼看、耳听、口跟读"，在玩耍中快速建立字形、字音与字义的联系。
 
-> 基础版直接打开网页即可离线玩。Windows 陪学版在本机用 Silero VAD 检测语音、SenseVoice 听写、Qwen3-8B 理解意图、Qwen3-TTS 1.7B 的 Serena 温柔女声回答。安装后可断网使用。
+> Windows 陪学版在本机用 Silero VAD 检测语音、SenseVoice 听写、Qwen3-TTS 1.7B Serena 朗读。经家长配置后，豆豆会把聊天文字交给 DeepSeek，先用六岁孩子能懂的话回答，再顺着话题练习课内的 425 个字。
 
 ---
 
@@ -31,7 +31,7 @@
 - 🀄 **100 句趣味句子**，分为 8 大主题：
   🐼 动物乐园 · 🌈 大自然 · 🏠 好习惯·生活 · 🎵 快乐儿歌 · 📚 学习天地 · ⚽ 游戏运动 · 🎉 节日快乐 · ⭐ 梦想与品德
 - 🔤 **逐字拼音标注**：每个汉字上方都有带声调的拼音，正确处理了**多音字**（长/教/背/转…）、**轻声**（的/了/们/子…）和**"一 / 不"变调**（一个 yí gè、一起 yì qǐ、不要 bú yào）。
-- 🔊 **语音朗读**：本机合成与内置带调教学配音，不使用系统在线朗读。支持：
+- 🔊 **语音朗读**：整句、单字、拼音拆读、游戏反馈和聊天都只使用本机 Serena。未就绪时显示提示，不切换系统语音或旧配音。支持：
   - 整句朗读（朗读时**逐字高亮**）
   - 点击任意**汉字**听单字发音
   - ▶️ **连读全部 100 句**（可暂停 / 停止）
@@ -62,17 +62,19 @@
    （也可以直接点绿色按钮 **Code → Download ZIP** 下载。）
 
 2. 如果下载的是 ZIP，请先完整解压。请保留同目录的脚本、样式、图片和音频文件，不要只复制 HTML。
-3. 用 **Chrome / Edge** 打开 `index.html` 听读识字，或打开 `game.html` 拼句子、开飞车、喂小蛇。
+3. 用 **Chrome / Edge** 打开 `index.html` 看字卡，或打开 `game.html` 拼句子。要听朗读、免按键跟读和聊天，请先完成下面的语音安装。
 
 > **从旧版升级？** 先在旧版游戏的齿轮设置里「导出存档」，再在新版「导入存档」。旧存档会按已完成的句子恢复贪吃蛇解锁进度，原有背包和建筑保留。
 
 ### 🎙️ 本机语音版（Windows）
 
-1. 双击 **`启动语音版.cmd`**，使用 Edge 或 Chrome 打开游戏，保留语音服务窗口。第一次安装需要 64 位 Python 3.12（含 `py` 启动器）和已配置的 GitHub CLI `gh`。已安装的电脑可直接离线启动。
+1. 首次安装需要 64 位 Python 3.12（含 `py` 和 Tk）、已配置的 GitHub CLI `gh`。在解压目录打开 PowerShell，运行 `py -3.12 install-voice.py` 安装识别环境，再按下节安装 Serena 和可选的主角声音模型。完成后运行 `.\voice-login.ps1`，立即启动并为当前用户添加登录启动快捷方式。以后直接打开任一 HTML 入口即可，登录时服务尚未就绪会自动重试。后台服务自己不打开麦克风；首次进页面才加载合成模型。移动目录后请重跑脚本。
 2. 语音版会自动转到固定地址 `http://127.0.0.1:18765`。首次使用麦克风时，在 Edge 选择 **「访问网站时允许」**，不要选「本次允许」。以后用同一个普通浏览器配置打开，各游戏共用这一项授权；无痕窗口、清除权限或更换浏览器后可能需要重新同意。首次切换会复制原有游戏进度，不覆盖新站点的存档。
 3. 语音版各页面默认前台连续收音。看左下角麦克风状态：正在听时可以直接说话；点它或说「关闭麦克风」关麦，点它重新开启。切到后台或离开当前页会释放麦克风。浏览器限制自动播放时，先轻点一下页面。免按键模式和手动跟读都需要家长同意使用麦克风。
 4. 未授权、未连接或中途断麦时，豆豆会用文字提醒；浏览器允许播放且配音开启时，也会每隔约半分钟温柔提醒。已授权时尝试自动重连，未授权不会循环弹出权限框。可点「打开麦克风」手动重试，或点「关闭陪学」停止提醒。暂停、关麦或切后台时不催促。浏览器和 Windows 的权限必须由家长开启，网页不能代为授权。
 5. 听完示范，直接读单字的最终读音或完整拼读，整句从头读到尾。跟读时暂停音乐，停顿后自动比对，没通过会示范后自动再听。没听清、未授权或取消不发奖。关闭陪学后可在跟读框手动连接；直接打开 HTML 而未启动服务时，只有离线声音比对，存档和授权与语音版分开。
+
+运行 `.\voice-login.ps1 -Remove` 可移除登录启动，不会终止当前进程；注销 Windows 后生效。也可不安装登录启动，双击 `启动语音版.cmd` 临时运行并保留窗口，用 Ctrl+C 停止前台服务。网页不能自行启动一个未运行的 Python 程序。
 
 **全站统一 65 分及以上过关**。先区分指令、闲聊和作答，再结合参考音、声调、识别读音和整句顺序计分。「嗯」「我想想」「我知道」不单独计分；「不对，我再来」之后以改口后的答案为准。沉默不扣分；卡住时先慢读，再拆音或指出句中需要练习的字，每轮最多主动提示两次。独立认读不自动示范，求助后转入带读，之后仍要独立通过。
 
@@ -80,7 +82,7 @@
 
 分数是游戏相似度，不是经儿童语料验证的发音准确率。浏览器降噪、回声消除和人声检测不能完全分离电视对白、旁人说话或重叠的人声。建议关小外放，必要时戴耳机。
 
-**本机服务**：`install-voice.py` 安装 [SenseVoice Small INT8](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)、[Silero VAD](https://github.com/snakers4/silero-vad) 及独立 Python 环境到 `%LOCALAPPDATA%\HanziKid`。`voice_server.py` 仅监听 `127.0.0.1:18765`。`/listen` 做人声分段与中文听写，`/recognize` 可自动识别中英文（16 kHz 单声道 16 位小端 PCM）。完整陪学版还需按下节另装两个 Qwen 模型。
+**本机服务**：`install-voice.py` 安装 [SenseVoice Small INT8](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)、[Silero VAD](https://github.com/snakers4/silero-vad) 及独立 Python 环境到 `%LOCALAPPDATA%\HanziKid`。`voice_server.py` 仅监听 `127.0.0.1:18765`。`/listen` 做人声分段与中文听写，`/recognize` 可自动识别中英文（16 kHz 单声道 16 位小端 PCM）。朗读需另装 Serena。
 
 ### 安装完整陪学版（Windows + NVIDIA 显卡，仅首次）
 
@@ -92,21 +94,22 @@ uv venv --python 3.12 "$b\tts-env"
 $py = "$b\tts-env\Scripts\python.exe"
 uv pip install --python $py --index-url https://download.pytorch.org/whl/cu128 "torch==2.8.0+cu128" "torchaudio==2.8.0+cu128"
 uv pip install --python $py "qwen-tts==0.1.1" "faster-qwen3-tts==0.3.2" "numpy<2.4"
-& "$b\tts-env\Scripts\hf.exe" download Qwen/Qwen3-8B-GGUF Qwen3-8B-Q4_K_M.gguf --local-dir "$b\Qwen3-8B"
 & "$b\tts-env\Scripts\hf.exe" download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice --local-dir "$b\Qwen3-TTS"
+# 可选：主角声音比对，复用安装识别环境时的 sherpa-onnx 和 NumPy
+gh release download speaker-recongition-models --repo k2-fsa/sherpa-onnx --pattern 3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx --dir "$b\speaker"
 ```
 
-安装支持 `--offline` 和 `--reasoning off` 的 [llama.cpp CUDA 版](https://github.com/ggml-org/llama.cpp/releases)，连同 DLL 放在 `$b\llama`，或把 `llama-server.exe` 完整路径写入 `$b\llama-path.txt`（UTF-8）或环境变量 `HANZIKID_LLAMA`。可复用已有的 llama.cpp，不需要删除原模型。权重请使用上游原版，遵守各自的许可。安装示例对应 SHA-256：
+权重请使用上游原版，遵守各自的许可。安装示例对应 SHA-256：
 
-- [Qwen3-8B Q4_K_M](https://huggingface.co/Qwen/Qwen3-8B-GGUF)：`d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785`
+- [3D-Speaker CAMPPlus 中文 16 kHz](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)：`e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25`，校验失败时禁用比对。
 - [Qwen3-TTS 1.7B CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice) 的 `model.safetensors`：`38b1d5971bdbd982b561cccec982669a53b0537c3cf5e9bd4778ed07bb2f5137`
 - `speech_tokenizer/model.safetensors`：`836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258`
 
-退出占用 8080 端口的旧模型服务，再双击 `启动语音版.cmd`。首次载入需稍等；打开 [本机状态](http://127.0.0.1:18765/health) 检查 `vad`、`tts`、`llm`。游戏识别、陪学、合成均可断网运行。如果显卡不支持 CUDA Graph，先设置 `HANZIKID_NO_GRAPHS=1` 再启动。关闭服务时在启动窗口按 Ctrl+C。
+运行 `.\voice-login.ps1` 后打开游戏，等待首次加载，再看[本机状态](http://127.0.0.1:18765/health) 的 `vad`、`tts` 和 `speaker.available`。如果显卡不支持 CUDA Graph，先设置 `HANZIKID_NO_GRAPHS=1` 再启动。
 
-完整服务就绪后，可在游戏目录的 PowerShell 中运行 `& "$env:LOCALAPPDATA\HanziKid\env\Scripts\python.exe" -B verify-local.py`，用合成语音测试静音、噪声、听写、语音许愿、宠物故事和陪学。此自检不打开麦克风。
+完整服务就绪后，在游戏目录执行 `& "$env:LOCALAPPDATA\HanziKid\env\Scripts\python.exe" -B verify-local.py` 测试静音、噪声、Serena 与听写。使用相同的 Python 运行 `verify-learner-voice.py` 和 `verify-tutor.py`，分别检查合成样音的比对和模拟文字对话，不调用真实麦克风或云端聊天。
 
-开发验证：安装 `puppeteer-core`、Edge 和 FFmpeg 后，在本机服务运行时执行 `node verify-handsfree.cjs`。测试用临时浏览器、虚拟麦克风和标准配音，部分指令由模拟转写提供，不代表真实儿童识别率。可用 `EDGE_PATH` 指定浏览器路径。
+开发验证：安装 `puppeteer-core`、Edge 和 FFmpeg 后，在本机服务运行时执行 `node verify-handsfree.cjs`。测试用临时浏览器、虚拟麦克风和标准样音，模拟聊天与声音登记接口，不代表真实儿童识别率。可用 `EDGE_PATH` 指定浏览器路径。
 
 ---
 
@@ -134,12 +137,17 @@ uv pip install --python $py "qwen-tts==0.1.1" "faster-qwen3-tts==0.3.2" "numpy<2
 
 点右上角图鉴查看进度和易错字。系统穿插新字和到期复习，优先复习错字。全部点亮后仍可继续练习。两款游戏分别保存在当前浏览器的 `hanzikid-adventure-pet-v1` 和 `hanzikid-adventure-build-v1`，不互相代打，也不随方块世界存档导出。图鉴表示游戏内通过情况，不代表对孩子实际熟练程度的测评。
 
-### 本机 AI 与隐私
+### 主角声音与家长陪学
 
-- `local_models.py` 启动本机 Qwen3-8B（`http://127.0.0.1:8080/v1`，别名 `Qwen3-8B`）和独立的 Serena 进程。语音服务通过 `dream_ai.py` 直连回环地址；对话成功会显示「本机 AI 已回应」。
-- **录音只在内存中处理**。拼读音频只供浏览器和本机 SenseVoice 评分；聊天和愿望仅将本机听写文字或键入的短句、游戏上下文传给本机大模型。游戏不记录聊天原文，不向 GitHub 或云端传送音频、对话和进度。自行部署的模型服务请关闭请求内容日志。大模型和语音模型权重均不随仓库提供。
-- 模型负责理解意图、搭配童话片段、选择图纸和建议学习字。网页仅展示预设台词、场景和课内例句；模型不能判分或授予奖励。陪学对话、整句朗读和反馈优先使用 Serena；单字与拼音分解保留带声调的内置示范，避免多音字误读。
-- 大模型停机时自动改用内置对话和图纸，不影响 425 字课程。未启动语音服务时仍可选话题、打字、用浏览器本地比对跟读，不能语音聊天或语音许愿。通过识字挑战始终需要麦克风。
+请家长在场，等豆豆说完后点左下角「主角声音」→「开始登记」，让孩子在安静处独自跟读三句。只保留本机服务内存中的声音特征，各页面共享，点「忘记声音」或重启服务即清空。登记后，明显不同的说话人按陪学者处理，答题不计分，提问会收到陪孩子学习的提醒。说不清是谁时，可试着连贯地说「我来读，小」。
+
+这不是年龄识别、身份认证或防重放工具。未登记、未读满三句或缺少模型时不能自动区分家长和孩子；可主动说「我是妈妈……」。单字过短、多人同说、外放回声和相似声线可能导致误判，请以孩子自己练习为主。
+
+### DeepSeek 文字聊天与隐私
+
+- 由家长在本机运行 `py -3.12 doudou_key.py`，通过窗口输入自己的 DeepSeek API 密钥，点「加密保存」。使用当前 Windows 用户的 DPAPI 加密，保存在项目外；再次运行可替换，或点「移除密钥」停用云端聊天。移除本机副本不等于在服务商处撤销密钥。不要将密钥放入网页、命令行、仓库或截图。
+- 配置后，前台听到的话若被归为聊天，或在聊天框输入文字，会把问题、角色、当前练习字、课内字表和同页最近最多三轮问答发往官方 DeepSeek API。上下文仅驻留服务内存，闲置超过五分钟后不再沿用；独立认读不带历史或目标字。聊天按服务商规则收费和处理数据。背景对话也可能被误识别，敏感信息过滤并不完美，请勿说出姓名、住址、学校或联系方式；不需要时关麦。
+- 录音和声纹比对仅在本机处理，不上传音频、声纹、存档或模型。服务不将聊天写入日志，游戏进度留在浏览器。断网、未配置或接口不可用时，改用本机预设提示和图纸规则，不能自由问答。聊天回复不能判分或发奖；生成内容可能有误，请家长陪同。
 
 ---
 
@@ -161,7 +169,7 @@ uv pip install --python $py "qwen-tts==0.1.1" "faster-qwen3-tts==0.3.2" "numpy<2
 - **3D 家园与 12 张汉字图纸**：选想造的东西，拼一句含有图纸汉字的话，再把它搭在小岛上。比如拼好「放风筝，风筝飞得高」，能同时解锁「风」车和「飞」行火箭。
 - **按完整句子计数**：拼完第 5、15、25……句自动进入星轨飞车；第 10、20、30……句先考打地鼠，通过后自动进入果冻贪吃蛇。两款游戏同时解锁时，飞车也会更新，点学习页的「飞车」即可进入。两个按钮分别显示本组进度，解锁后可以重玩。
 - **背景音乐**：原创轻快的八音盒旋律循环播放。右上角的音符按钮可以单独开关音乐，浏览器会记住选择。若刚打开没有声音，先点一下游戏画面。朗读和欢呼时音乐会自动变轻。
-- **拼对整句**：天空绽放彩色方块烟花，阿芽跳起胜利舞。三段本地中文配音轮流送上鼓励，再朗读完整句子。没有考试或奖励游戏时，点「下一句」继续。
+- **拼对整句**：天空绽放彩色方块烟花，阿芽跳起胜利舞。Serena 送上鼓励，再朗读完整句子。没有考试或奖励游戏时，点「下一句」继续。
 - **放错字**：阿芽会扭一扭，已经拼好的字不会被清空。想安静地玩，可在齿轮设置里分别关闭「方块音效」和「中文朗读和胜利配音」。
 
 ### 🔨 3D 拼音打地鼠怎么玩
@@ -209,7 +217,7 @@ uv pip install --python $py "qwen-tts==0.1.1" "faster-qwen3-tts==0.3.2" "numpy<2
 3. **收集伙伴**：点击木牌查看世界进度，点「背包」查看收藏、切换伙伴。每拼对 10 个位置奖励一个阳光，攒够 10 个阳光可孵出小龙。
 4. **保存**：游戏自动保存到当前浏览器的 `hanzikid-voxel-game-v1`，与原识字进度分开。换浏览器、移动文件夹或清理浏览器数据前，请先在齿轮设置里「导出存档」，再到新位置「导入存档」。隐私模式或禁用存储时尤其要注意备份。
 
-> **离线声音**：内置 100 句整句朗读和 365 种单字读音，按原句拼音区分声调和轻声，无需系统中文语音包。首次打开时若浏览器限制自动播放，请点「读句子」。音符按钮只控制背景音乐；语音由齿轮设置里的「中文朗读和胜利配音」控制。
+> **本机朗读**：100 句和 365 种单字读音由 Serena 合成，拼读使用课内带调拼音及同音示例引导，实际声调、轻声和多音字仍可能有误。旧教学音轨仅作开发和测试参考，游戏不播放。音符按钮只控制背景音乐；语音由齿轮设置里的「中文朗读和胜利配音」控制。
 
 ## 🧩 项目结构
 
@@ -227,7 +235,10 @@ HanziKid/
 ├── game.js         # 拼装交互、奖励展示、音乐和朗读
 ├── adventure.html / adventure.css / adventure.js  # 魔法宠物和语音创造世界
 ├── adventure-course.js / verify-adventure.js  # 425 字课程、间隔复习与完整通关检查
-├── adventure-director.js / dream_ai.py  # 限定式本机 AI 对话、愿望解析和离线备选
+├── adventure-director.js  # 本机图纸规则、预设故事和提示
+├── doudou_chat.py / doudou_key.py  # DeepSeek 文字对话、家长加密设置
+├── learner_voice.py / verify-learner-voice.py  # 内存声音比对与合成样音自测
+├── voice-login.ps1 / local-entry.js  # 登录启动和三个页面自动接入
 ├── pet-3d.js / dream-3d.js / three.min.js  # 立体角色与积木，见 THREE-LICENSE.txt
 ├── pet-art.js / dream-art.js  # 低配置画布备用场景
 ├── maze.js / maze-art.js / maze.css  # 随机迷宫、寻路、立体场景与小游戏界面
@@ -240,7 +251,7 @@ HanziKid/
 ├── 启动语音版.cmd / install-voice.py / voice_server.py  # Windows 本机语音服务
 ├── verify-maze.js / verify-echo.js  # 迷宫路线和跟读评分检查
 ├── lesson-voice.js  # 按整句原文和带调拼音索引朗读片段
-├── lesson-voice.mp3 # 拼句游戏的离线整句和单字配音
+├── lesson-voice.mp3 # 评分参考特征与回归测试样音
 ├── game-core.js    # 任务、世界成长、伙伴和存档规则
 ├── game-data-adapter.js  # 读取 data.js，对齐汉字、标点和拼音
 ├── game-art.js     # 像素场景和角色绘制
@@ -322,7 +333,7 @@ HanziKid/
    { t: "星星像眼睛，一眨一眨亮晶晶。", p: "xīng xing xiàng yǎn jing yì zhǎ yì zhǎ liàng jīng jīng" }
    ```
 
-3. 新句子需补充 `lesson-voice` 的整句配音与索引；若有新增读音，还需补齐单字和小游戏的拼读配音。更新配音后运行 `node make-echo-refs.js` 生成参考特征。在仓库根目录运行 `node verify.js`、`node verify-game.js`、`node verify-adventure.js`、`node verify-maze.js` 和 `node verify-echo.js`。建议使用 Node.js 20+；生成和验证语音特征还需要 FFmpeg。
+3. 新句子需补充 `lesson-voice` 的评分样音与索引；若有新增读音，请检查 `echo.js` 的 `LessonSpeech` 映射。更新样音后运行 `node make-echo-refs.js` 生成参考特征。在仓库根目录运行 `node verify.js`、`node verify-game.js`、`node verify-adventure.js`、`node verify-maze.js`、`node verify-echo.js` 和 `node verify-lesson-speech.js`。建议使用 Node.js 20+；生成和验证语音特征还需要 FFmpeg。
 4. 提交 Pull Request，附上一句说明即可 🎉。
 
 > 不确定拼音对不对？没关系，PR 里说明一下，社区的小伙伴会一起帮你校对。

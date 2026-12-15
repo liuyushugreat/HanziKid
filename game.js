@@ -86,7 +86,6 @@
   const musicButtons = [musicButton,raceMusic,snakeMusic,homeMusic,moleMusic,$('mazeMusic')];
   for (const btn of musicButtons.slice(1)) btn.append(musicButton.firstElementChild.cloneNode(true));
   const cheers = ['耶！你真棒！', '太厉害啦！', '哇！胜利啦！'];
-  let cheer = null;
   function duckMusic(quiet) {
     music.volume = quiet ? .055 : race.open || exam.open ? .32 : .23;
   }
@@ -131,9 +130,8 @@
   window.addEventListener('pageshow',syncMusic);
   duckMusic(false);
 
-  const lessonVoice = $('lessonVoice');
-  let voiceCheck, activeClip;
-  let speaking = false, speechId = 0, audio;
+  const voice = window.LessonSpeech;
+  let speaking = false, awaitingFeedback = false, speechId = 0, audio;
   function sound(notes) {
     if (!state.sound || !window.AudioContext) return;
     try {
@@ -167,120 +165,36 @@
   }
   function stopSpeech() {
     speechId++;
-    if (speaking) window.HanziTalk?.stop?.();
-    speaking = false;
-    stopClip();
-    if (cheer) {
-      cheer.onended = null;
-      cheer.pause();
-      cheer = null;
-    }
+    if (speaking || window.HanziTalk?.speaking) window.HanziTalk?.stop();
+    speaking = awaitingFeedback = false;
   }
-  // 停止、换题或进入跟读后，过期的合成结果不能再启动备用录音或推进上一题。
-  async function speak(text, fallback, done=()=>{}) {
+  // 暂停、换题或跟读要取消整条链路；静音或暂时无法合成则让动画正常结束。
+  async function speak(text, done, rate=1) {
     stopSpeech();
-    if (!state.speech) return done();
+    if (!state.speech || document.hidden) return done?.();
     const id = speechId;
-    let ok=false;
     speaking = true;
-    duckMusic(true);
-    try {
-      ok = await window.HanziTalk?.say(text);
-    } catch { /* 合成服务离线时使用内置配音 */ }
+    awaitingFeedback = !!done;
+    const ok = await voice.say(text,rate);
     if (id !== speechId) return;
-    speaking = false;
-    duckMusic(false);
-    if (!ok && fallback) return fallback();
-    done();
+    speaking = awaitingFeedback = false;
+    if (!ok && !document.hidden) window.HanziTalk?.message?.(voice.unavailable());
+    done?.();
   }
   function victoryVoice(index) {
-    speak(cheers[index],()=>playCheer(index),()=>readSentence());
+    speak(cheers[index],()=>readSentence());
   }
-  function playCheer(index) {
-    const clip = new Audio(`cheer-${index+1}.mp3`);
-    window.HanziTalk?.watch(clip);
-    cheer = clip;
-    duckMusic(true);
-    // 先欢呼再读句子；切题、暂停、点字时，取消旧回调，避免两路声音抢读。
-    function finish() {
-      if (cheer !== clip) return;
-      readSentence();
-    }
-    clip.onended = clip.onerror = finish;
-    clip.play().catch(finish);
+  function readAnswer({pinyin},done) {
+    speak(`答对了！这个字读，${voice.word(pinyin)}`,()=>spell(pinyin,done));
   }
-  // 同一文件中的短配音按带调音节索引，避免让浏览器直接朗读拉丁字母。
-  function stopClip() {
-    clearInterval(voiceCheck);
-    if (activeClip) {
-      activeClip.pause();
-      activeClip.onloadedmetadata = activeClip.onerror = null;
-      activeClip = null;
-    }
-    duckMusic(false);
-  }
-  function readAnswer({char,pinyin}, done) {
-    speak(`答对了！这是${char}字。`,()=>playClip($('raceVoice'),window.raceVoiceClips?.[pinyin],done),
-      ()=>spell(pinyin,done));
-  }
-  function spell(pinyin,done) {
-    const clip=window.snakeVoiceClips?.[pinyin];
-    if (!clip || $('snakeVoice').error) return playClip(lessonVoice,window.lessonReadings?.[pinyin],done);
-    playClip($('snakeVoice'),[clip[0],clip[2]-.07],done);
-  }
-  function playClip(player,clip,done,phrase,rate=1) {
-    stopSpeech();
-    const fallback=()=>{
-      phrase?.();
-      if (player===lessonVoice && state.speech) bubble('请检查游戏配音文件',3500);
-      done();
-    };
-    if (!state.speech || !clip || player.error) return fallback();
-    activeClip=player;
-    const [from,to,phraseStart] = clip;
-    const deadline = performance.now()+3000+(to-from)*1000/rate;
-    const finish = (error=null) => {
-      if (player.onerror !== fail) return;
-      stopClip();
-      if (error?.name==='NotAllowedError' && player===lessonVoice) {
-        bubble('点「读句子」，听我读！',3500);
-        return done();
-      }
-      if (error) return fallback();
-      phrase?.();
-      done();
-    };
-    const fail = error => finish(error || true);
-    player.onerror = fail;
-    duckMusic(true);
-    const play = () => {
-      player.playbackRate = rate;
-      player.currentTime = from;
-      player.play().catch(fail);
-    };
-    voiceCheck = setInterval(()=>{
-      if (performance.now()>deadline) return fail();
-      if (player.seeking || !player.readyState) return;
-      if (phrase && player.currentTime>=phraseStart) {
-        phrase();
-        phrase=null;
-      }
-      if (player.currentTime>=to) finish();
-    },30);
-    if (player.readyState) play();
-    else player.onloadedmetadata = play;
+  function spell(pinyin,done,rate=1) {
+    speak(voice.spell(pinyin),done,rate);
   }
   function readSentence(rate=1) {
-    const {text}=target();
-    const recorded=()=>playClip(lessonVoice,window.lessonSentences?.[text],()=>{},null,rate);
-    if (rate!==1) return recorded();
-    speak(text,recorded);
+    speak(target().text,undefined,rate);
   }
-  function readWord({char,pinyin},done=()=>{}) {
-    const recorded=()=>playClip(lessonVoice,window.lessonReadings?.[pinyin],done);
-    // 单字用带调示范，不让合成器猜多音字，也不用等它为每次点选重新推理。
-    if (window.lessonReadings?.[pinyin]) return recorded();
-    speak(char,recorded,done);
+  function readWord({pinyin},done) {
+    speak(voice.word(pinyin),done);
   }
   function readSlot(slot,done=()=>{}) {
     const {chars,pinyin}=target();
@@ -728,11 +642,10 @@
   }
   function scheduleBonus() {
     clearTimeout(bonusTimer);
-    const deadline = performance.now()+10000;
-    // 等胜利配音和整句朗读结束后再进入本轮小游戏。
+    // 合成有自己的超时；冷启动也要等欢呼和整句读完，不能用固定秒数截断。
     function launch() {
       if (!pendingGame() || panel.open || race.open || snake.open || builder.open || exam.open || maze.open || echo.busy() || document.hidden) return;
-      if (activeClip===lessonVoice || ((cheer || speaking) && performance.now()<deadline)) {
+      if (speaking) {
         bonusTimer=setTimeout(launch,200);
         return;
       }
@@ -764,8 +677,10 @@
     say(key,text,phrase,done) {
       const line=()=>{
         phrase();
-        const clip=window.snakeVoiceClips?.[key];
-        speak(text,()=>playClip($('snakeVoice'),clip && [clip[2],clip[1]],done),done);
+        // 屏幕保留原字；语音里不要把刚拼过的多音字再念成另一种读音。
+        const reading=voice.word(key);
+        const quoted=reading.length===1 ? `「${reading}」` : '';
+        speak(key ? text.replace(/「.」/u,quoted) : text,done);
       };
       if (key) spell(key,line);
       else line();
@@ -887,8 +802,8 @@
   });
   const moleGame=window.createMoleExam({
     syncMusic, silence, sound, check,
-    voice({clip,text},done) {
-      speak(text,()=>playClip($('moleVoice'),clip,done),done);
+    voice({text},done) {
+      speak(text,done);
     },
     listen:readWord,
     spell({pinyin},done) {
@@ -937,7 +852,7 @@
   $('settings').onclick = () => {
     $('sound').checked = state.sound;
     $('speech').checked = state.speech;
-    $('voiceInfo').textContent = '游戏已内置整句和单字朗读，无需安装中文语音包。';
+    $('voiceInfo').textContent = '豆豆在本机听写、朗读，联网聊天只发送文字。点「主角声音」登记小朋友。';
     $('saveInfo').textContent = '';
     show('options','休息一下');
   };
@@ -1081,15 +996,16 @@
       }
       if (maze.open) return labyrinth.command({...cmd,name:'去读'});
       if (intent==='slow' || intent==='help') {
+        // 飞车、贪吃蛇等靠反馈的结束回调解除锁定，不能让重听取消这个回调。
+        if (awaitingFeedback) return true;
         const py=game.context().pinyin;
-        const clip=window.snakeVoiceClips?.[py];
-        if (clip) {playClip($('snakeVoice'),[clip[0],clip[2]-.07],()=>{},null,.75);return true;}
+        if (py) {spell(py,undefined,.75);return true;}
       }
       cmd.listen=true;
     }
     if (game) return game.command(cmd);
     if (C.examDue(state) && (cmd.back || cmd.maze || cmd.race || name==='贪吃蛇')) openExam();
-    else if (/^(?:去|打开|进入|玩)?(?:魔法宠物|宠物|小龙|豆豆|语音创造世界|创造世界)$/.test(name)) {
+    else if (name!=='豆豆' && /^(?:去|打开|进入|玩)?(?:魔法宠物|宠物|小龙|豆豆|语音创造世界|创造世界)$/.test(name)) {
       if (pendingGame()) enterBonus();
       else document.querySelector(`a[href*="mode=${name.endsWith('世界')?'build':'pet'}"]`).click();
     }
@@ -1129,6 +1045,6 @@
     }
     return true;
   }
-  window.HanziTalk?.bind({handle,context,paused,audible:()=>state.speech});
+  window.HanziTalk?.bind({handle,context,paused,audible:()=>state.speech,speaking:duckMusic});
   begin();
 })();
