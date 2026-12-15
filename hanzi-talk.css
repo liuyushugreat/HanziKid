@@ -6,6 +6,11 @@ body #tutorMic,body #echo #tutorMic {
 }
 body #tutorMic[data-active=on],body #echo #tutorMic[data-active=on] {background:#066258}
 body #tutorMic span {font-size:18px;color:#ffdf60}
+body #tutorQuiet:not([hidden]),body #echo #tutorQuiet:not([hidden]) {
+  position:fixed;bottom:8px;left:135px;z-index:9998;width:auto;height:auto;
+  border:2px solid white;border-radius:20px;padding:6px 10px;background:#563172;
+  color:white;font:700 14px/1.3 "Microsoft YaHei",sans-serif;
+}
 #tutorCaption:not([hidden]) {
   position:fixed;z-index:9997;bottom:54px;left:10px;max-width:min(82vw,380px);
   padding:10px 14px;border:3px solid #503069;background:#fff9e7;color:#41225a;

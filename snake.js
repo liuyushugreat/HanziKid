@@ -463,6 +463,7 @@ window.createSnake = function ({menu, sound, say, readWord, silence, syncMusic, 
     }
     return true;
   }
-  const context=()=>({scene:mode==='paused'?'贪吃蛇暂停':'果冻贪吃蛇',target:mode==='won'?'':target.char});
+  const context=()=>({scene:mode==='paused'?'贪吃蛇暂停':'果冻贪吃蛇',target:mode==='won'?'':target.char,
+    pinyin:mode==='play'?target.pinyin:null});
   return {open,command,context};
 };

@@ -283,6 +283,7 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,check
     }
     return true;
   }
-  const context=()=>({scene:mode==='paused'?'打地鼠暂停':'打地鼠考试',target:gate.words[gate.score]?.char || ''});
+  const context=()=>({scene:mode==='paused'?'打地鼠暂停':'打地鼠考试',target:gate.words[gate.score]?.char || '',
+    pinyin:mode==='play'?target.pinyin:null});
   return {open,command,context};
 };

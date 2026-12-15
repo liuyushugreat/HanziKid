@@ -17,6 +17,7 @@
   var progressTotal = $('progressTotal');
 
   const talk = window.HanziTalk;
+  const passMark = window.EchoScore.threshold();
   const allCards = [];
   const words = new Map();
   let selected, autoPlaying = false, paused = null;
@@ -254,7 +255,7 @@
     return playClip(times, rate, track);
   }
 
-  async function read(target, continuous = false) {
+  async function read(target, continuous = false, slow = false) {
     if (!target || echo.busy() || document.hidden) return;
     stopSpeech();
     const id = playback;
@@ -268,7 +269,7 @@
     const label = unit ? `单字 ${wordOrder.indexOf(item.char) + 1} / ${words.size} · ${item.char}（${item.pinyin}）`
       : `第 ${card._index + 1} 句 · ${item.text}`;
     statusBar.textContent = '🔊 ' + label;
-    const rate = Number(rateRange.value);
+    const rate = slow ? Math.min(.75,Number(rateRange.value)) : Number(rateRange.value);
     const ok = unit ? await playClip(window.lessonReadings?.[item.pinyin], rate)
       : await playSentence(card, item.text, id, rate);
     if (id !== playback) return;
@@ -285,16 +286,15 @@
       statusBar.textContent = '暂时听不到示范，请点一下朗读，或检查教学配音文件。';
       return;
     }
-    const prompt = '说「我来读」跟读，或说「' + (unit ? '下一个字' : '下一句') + '」。';
+    const prompt = '直接跟读，或说「' + (unit ? '下一个字' : '下一句') + '」。';
     statusBar.textContent = (continuous ? '🎉 全部读完啦！' : label + ' · ') + prompt;
-    if (!unit) say('轮到你啦！' + prompt);
   }
 
   function showMastery(card, value) {
     card.classList.toggle('mastered', value);
     card._star.setAttribute('aria-pressed', String(value));
     card._star.textContent = value ? '⭐ 取消掌握' : '⭐ 跟读';
-    card._star.title = value ? '取消这句的掌握标记' : '跟读达到 70 分标记已掌握';
+    card._star.title = value ? '取消这句的掌握标记' : `跟读达到 ${passMark} 分标记已掌握`;
   }
 
   function setMastered(card, value) {
@@ -305,11 +305,11 @@
     updateProgress();
   }
 
-  async function practice(target) {
+  async function practice(target,initial=null) {
     if (!target || echo.busy() || document.hidden) return;
     const {card, item, unit} = target;
     // 弹窗打开时 onChange 取消本页示范；录音、重试、取消都交给同一个弹窗。
-    const result = echo.check(item);
+    const result = echo.check(item,false,{initial});
     const id = playback;
     selectTarget(target);
     const passed = await result;
@@ -395,7 +395,7 @@
     return 10 * digits.indexOf(parts[0] || '一') + digits.indexOf(parts[1] || '零');
   }
 
-  async function handle(text, heard) {
+  async function handle(text, heard, input) {
     if (echo.busy() || document.hidden) return false;
     const raw = (text || heard?.text || heard?.han || '').normalize('NFKC')
       .replace(/[\s\p{P}]/gu, '').replace(/^(?:请你?|帮我|我想要?|我要)/, '');
@@ -412,9 +412,10 @@
         statusBar.textContent = `这里有 ${allCards.length} 句，试试说「读第十句」。`;
         say(statusBar.textContent);
       }
-    } else if (/^(?:读|念|朗读|听)?下一句(?:话)?$/.test(cmd)) nextSentence();
+    } else if (/^(?:读|念|朗读|听)?下一(?:句(?:话)?|题)$/.test(cmd)) selected.unit && cmd==='下一题'?nextWord():nextSentence();
     else if (/^(?:读|念|朗读|听)?上一句(?:话)?$/.test(cmd)) nextSentence(-1);
-    else if (/^(?:再读一遍|再来一次|重读|再听一遍|再念一遍|读一读)$/.test(cmd)) read(selected);
+    else if (['slow','help'].includes(window.EchoScore.intent(raw))) read(selected,false,true);
+    else if (/^(?:再读一遍|再来一次|重读|再听一遍|再听一次|再念一遍|读一读)$/.test(cmd)) read(selected);
     else if (/^(?:朗读|读句子|读这句|读整句|读这一句)$/.test(cmd)) read(selected.card._lesson);
     else if (/^(?:我来读|跟读|开始跟读|我来试试|我来念|练习跟读)$/.test(cmd)) practice(selected);
     else if (/^(?:学单字|学汉字|学字|(?:读|学|念)?下一个字)$/.test(cmd)) nextWord();
@@ -435,6 +436,8 @@
       document.querySelector('.pet-link').click();
     } else if (/^(?:造物|创造|语音造物|(?:语音)?创造世界|建造世界)$/.test(destination)) {
       document.querySelector('.wish-link').click();
+    } else if (input && window.EchoScore.classify(selected.item,heard)==='answer') {
+      practice(selected,input);
     } else return false;
     return true;
   }
@@ -442,11 +445,11 @@
   renderAll();
   const wordOrder = [...words.keys()];
   selectTarget(allCards[0]._lesson);
-  talk?.bind({handle, context: () => ({
+  talk?.bind({handle, paused:()=>!!paused, context: () => ({
     scene: selected.unit ? '识字乐园·单字' : '识字乐园·整句',
     target: selected.item.char || selected.item.text
   })});
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopSpeech(); });
   window.addEventListener('pagehide', stopSpeech);
-  statusBar.textContent = '👋 说「读第一句」「再读一遍」或「我来读」。点汉字听字音，整句跟读达到 70 分就能点亮星星。';
+  statusBar.textContent = `👋 说「读第一句」「再读一遍」或「我来读」。点汉字听字音，整句跟读达到 ${passMark} 分就能点亮星星。`;
 })();

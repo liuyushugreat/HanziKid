@@ -54,10 +54,11 @@
     } catch { temporary=true; $('engine').textContent='浏览器无法保存，请允许本地存储。'; }
   }
   const talk=window.HanziTalk;
+  const passMark=window.EchoScore.threshold();
   let turn=0, paused=false, stopClip, choices=[], rewardTimer, blockedDemo=false;
   function musicState() {
     $('music').setAttribute('aria-pressed',String(music));
-    if (!music || speaking || request || document.hidden || echo.busy()) track.pause();
+    if (!music || paused || speaking || request || document.hidden || echo.busy()) track.pause();
     else track.play().catch(()=>{});
   }
   // 每次切题、打断或切后台都废弃旧链路，迟到的音频、识别或 AI 结果不能推进新题。
@@ -89,7 +90,7 @@
       }
     }
   }
-  function playClip(sound,[from,to]) {
+  function playClip(sound,[from,to],rate=1) {
     speaking=true; musicState();
     return new Promise(resolve=>{
       function end() {
@@ -100,6 +101,7 @@
         resolve();
       }
       function start() {
+        sound.playbackRate=rate;
         sound.currentTime=from;
         sound.play().catch(error=>{
           if (stopClip===end && error.name==='NotAllowedError') {
@@ -110,7 +112,7 @@
         });
       }
       const watch=setInterval(()=>{ if (!sound.seeking && !sound.paused && sound.currentTime>=to) end(); },16);
-      const limit=setTimeout(end,(to-from)*1000+2500);
+      const limit=setTimeout(end,(to-from)*1000/rate+2500);
       stopClip=sound.onended=sound.onerror=end;
       if (sound.error) end();
       else if (sound.readyState) start();
@@ -119,11 +121,16 @@
   }
   const echo = window.createEcho({
     onChange(active) { if (active) track.pause(); },
+    onHint(item) {
+      if (item.char!==current) return;
+      course.card(current).retry=true;
+      save();
+    },
     onGrade(item,ok) {
       if (!ok && item.char===current) {
         course.miss(item.char);
         save();
-        $('tip').textContent='没关系，再读一次！读到 70 分就能收集。';
+        $('tip').textContent=`没关系，再读一次！读到 ${passMark} 分就能收集。`;
       }
     }
   });
@@ -155,7 +162,7 @@
     return course.state.turn<5 ? 0 : Math.max(1,levels.findLastIndex(x=>x<=n));
   }
   function model(p,steps,scene=art) {
-    scene.update({kind:D.kinds[p.kind],style:D.themes[p.theme],color:D.colors[p.color],steps});
+    scene.update({kind:D.kinds[p.kind],style:D.themes[p.theme],color:D.colors[p.color],steps,letters:p.letters||row});
   }
   function perform(action) {
     const scene=preview || art;
@@ -227,11 +234,11 @@
     $('pause').setAttribute('aria-pressed',String(paused));
     $('pause').textContent=paused?'▶ 继续':'Ⅱ 暂停';
     $('tip').textContent=done?(pet?'可以说“下一组”或“豆豆跳个舞”。':'可以说“进入”“旋转”或“下一件”。'):
-      paused?'跟读已暂停，还可以聊天。说“继续”再读。':
+      paused?'休息一下，说“继续”再读。':
       choices.length?'说出序号或点选汉字，再跟读。':
-      talk?.enabled===false?'点麦克风按钮跟读，70 分过关。':
-      task.blind?'自己读到 70 分，点亮一颗星。需要时说“给我提示”。':
-      '听完就读，70 分过关。也可以直接聊天或说“暂停”。';
+      talk?.enabled===false?`点麦克风按钮跟读，${passMark} 分过关。`:
+      task.blind?`自己读到 ${passMark} 分，点亮一颗星。需要时说“给我提示”。`:
+      `听完就读，${passMark} 分过关。也可以直接聊天或说“暂停”。`;
   }
   function choose(ch) {
     if (!choices.includes(ch)) return;
@@ -287,9 +294,9 @@
     if (sheet.open || row.length===5 || paused && cue==='word') return musicState();
     if (cue==='sentence') await playClip($('demo'),window.lessonSentences[task.text]);
     if (id!==turn) return;
-    if (cue==='hint') {
+    if (cue==='hint' || cue==='slow') {
       const [a,,b]=window.snakeVoiceClips[task.pinyin];
-      await playClip($('spelling'),[a,b-.07]);
+      await playClip($('spelling'),[a,b-.07],cue==='slow'?.74:1);
     } else if (!task.blind) {
       await playClip($('demo'),window.lessonReadings[task.pinyin]);
     }
@@ -319,14 +326,16 @@
     const opened=lastStory?.lock===ch;
     if (opened) delete lastStory.lock;
     const review=!done && course.card(current).misses && !task.blind;
+    const unlocked=!pet && ch==='门' && plan.kind==='城堡';
     const praise = gained && mastered()===chars.length ? '太棒了，425 个汉字全部点亮！' :
       opened ? '魔法门打开啦！问我“后来呢”，一起找宝物吧！' :
       evolved && pet ? `我变成${names[level()]}啦！快看我的新样子！` :
       done ? pet?'五个果子都吃光啦！谢谢你！':'大功告成！说“表演”，看看它会做什么！' :
+      unlocked?'对啦，门开了！看看里面住着谁？':
       review ? '上次有点难的字又回来啦。我们再试一次！' :
       gained ? `你自己读出了「${ch}」，图鉴多了一颗星！` :
       pet?`啊呜！「${ch}」字果真好吃！`:`「${ch}」变成积木啦！再读 ${5-row.length} 个就能完工。`;
-    await say(praise,done || evolved && pet || opened);
+    await say(praise,done || evolved && pet || opened || unlocked);
     practice(id);
   }
   $('read').onclick=()=>{
@@ -382,7 +391,7 @@
     open('我的识字图鉴');
     const [newCount,seen,matched,stars]=course.totals();
     note(`未学 ${newCount} · 跟读 ${seen} · 选对 ${matched} · 已掌握 ${stars}`);
-    note('跟读 → 听音选字再读 → 藏起拼音独立读。每一步都要读到 70 分。');
+    note(`跟读 → 听音选字再读 → 藏起拼音独立读。每一步都要读到 ${passMark} 分。`);
     const weak=course.weak();
     if (weak.length) note('重点复习：'+weak.slice(0,24).join(' '));
     const grid=document.createElement('div'); grid.className='tiles';
@@ -422,10 +431,13 @@
   }
 
   function changePlan(next,suggested='') {
+    const keep=plan.kind===next.kind && plan.theme===next.theme && row.length<5;
     plan=next;
     if (row.length===5) row.length=0;
-    current=course.next(suggested+D.hints(plan));
+    if (!keep) current=course.next((plan.kind==='城堡' && !row.length?'门':'')+suggested+D.hints(plan));
     save(); render();
+    if (task.blind || task.quiz) return `好呀，${D.name(plan)}！先自己试试眼前这一题。`;
+    if (plan.kind==='城堡' && current==='门') return '好呀！先给城堡装上大门。这个字怎么读？';
     return `收到！${D.name(plan)}，还要 ${5-row.length} 块汉字积木！`;
   }
   // 只有词库中的单字能成为题目。对话给过答案时，不能计为无提示认读。
@@ -468,7 +480,8 @@
     if (!temporary) $('engine').textContent=result?'✦ 本机 AI 已回应 · 不保存录音':'本机 AI 未连接 · 使用内置玩法';
     const suggested=words.has(result?.word)?result.word:'';
     if (wish) {
-      const next=result?D.plan(result,plan):D.localPlan(text,plan);
+      const onlyColor=text.match(/(?:换成|改成|变成|换为|改为)(红|蓝|绿|金|紫|粉)色?$/);
+      const next=onlyColor?{...plan,color:onlyColor[1]+'色'}:result?D.plan(result,plan):D.localPlan(text,plan);
       await say(next?changePlan(next,suggested):'想造城堡、火车还是树屋？再说一次吧。');
     } else await say(chatLine(result,text,suggested,weak));
     practice(id);
@@ -492,7 +505,7 @@
     ['far',/^(?:缩小|拉远|远一点)(?:一点)?$/],
     ['enter',/^(?:进入|进去|走进|走进去|开门|进去看看|继续表演)(?:城堡|里面|作品)?$|^进城堡$/],
     ['exit',/^(?:出来|离开|退出|回到外面|停止表演)(?:城堡|作品)?$/],
-    ['play',/^(?:玩一玩|玩一下|表演|表演一下|开始表演|动起来|出发|发射|起飞|开火车)$/],
+    ['play',/^(?:玩一玩|玩一下|表演|表演一下|开始表演|动起来|出发|发射|起飞|开火车|启动火车|启动火箭|发射火箭|火车出发|火箭起飞)$/],
     ['dance',/^(?:跳舞|跳支舞|跳个舞|跳一支舞)$/],
     ['jump',/^(?:跳一跳|跳跳|跳一下|跳起来|蹦一蹦)$/],
     ['fly',/^(?:飞起来|飞一飞|飞一下|飞高高)$/],
@@ -514,16 +527,19 @@
   }
   async function handle(text,heard,manual=false) {
     if (document.hidden) return false;
-    const raw=(text || heard?.text || heard?.han || '').normalize('NFKC').replace(/[\s\p{P}]/gu,'');
+    const raw=(text || heard?.text || heard?.han || '').normalize('NFKC').replace(/[\s\p{P}]/gu,'').replace(/^[嗯呃唔]+/,'');
     if (!raw) return false;
     const name=raw.replace(/^(?:小龙豆豆|小龙|豆豆)/,'').replace(/^(?:请帮我|请你|帮我|请|我想要|我想|我要)(?=.{2})/,'')
       .replace(/[吧呀啦哦]$/,'').replace(/豆豆$/,'');
     const done=row.length===5;
-    if (sheet.open && /^(?:关闭|返回|回去|关掉|退出)(?:图鉴|作品集|成长册|窗口)?$/.test(name)) {
+    if (!sheet.open && /^(?:回到首页|返回主页|返回识字乐园|退出游戏)$/.test(name)) {
+      $('back').click();
+    } else if (sheet.open && /^(?:关闭|返回|回去|关掉|退出)(?:图鉴|作品集|成长册|窗口)?$/.test(name)) {
       closeSheet();
     } else if (/^(?:暂停|暂停跟读|暂停游戏|暂停表演|停一下|休息一下|歇一会儿?|先不读了)$/.test(name)) {
       if (!pet && (done || preview)) perform('exit');
       if (!preview) pause(true);
+      if (paused && heard) await say('好呀，先歇一歇。想玩时说继续。');
     } else if (/^(?:继续|继续读|继续学习|继续跟读|继续游戏|接着读|开始跟读|重新读|再来一次)$/.test(name)) {
       if (preview || !pet && done && paused) {
         if (!preview) pause(false);
@@ -551,6 +567,15 @@
       const id=interrupt();
       await say(changePlan(nextPlan()));
       practice(id);
+    } else if (pet && /^(?:吃掉这个字|吃字|吃掉汉字果|喂你|喂豆豆)$/.test(name)) {
+      closeSheet(false);
+      const id=interrupt();
+      await say(done?'我吃饱啦！说下一组，再摘一篮吧！':'读对眼前这个字，我就跑过去吃掉它！');
+      practice(id);
+    } else if (!done && window.EchoScore.intent(name)==='slow') {
+      closeSheet(false);
+      if (!task.blind) practice(interrupt(),'slow');
+      else talk.message('先自己读一读，想听示范可以说“给我提示”。');
     } else if (!pet && /^(?:看|选|打开|选择)图纸$/.test(name)) openChat();
     else if (!done && /^(?:提示|听提示|给我提示|给个提示|帮帮我|听题|听一听|听拼读|再听一次|再听一遍|再读一遍|怎么读|这个字怎么读|我不会读?)$/.test(name)) {
       closeSheet(false); $('hint').click();
@@ -558,7 +583,7 @@
       closeSheet(false);
       if ($('sentence').hidden) $('hint').click(); else $('sentence').click();
     } else {
-      const act=motions.find(([,re])=>re.test(name))?.[0];
+      const act=pet && /^(?:转个圈|转一圈|转圈)$/.test(name)?'spin':motions.find(([,re])=>re.test(name))?.[0];
       const choice=choices.length && !sheet.open && spokenChoice(raw.length===1?raw:name,heard);
       if (choice) choose(choice);
       else if (act && (pet ? !['near','far','enter','exit'].includes(act) :
@@ -567,6 +592,7 @@
         perform(pet && act==='play' ? 'dance' : act);
       } else {
         const wish=raw.length>=2 && isWish(raw);
+        if (!manual && !wish && talk.topic(raw) && !/讲|故事|探险|造句|认字|想学/.test(raw)) return false;
         if (!manual && !wish && !isChat(raw)) return false;
         await direct(raw,wish);
       }
@@ -604,7 +630,8 @@
     if (text) submit(text); else practice(id);
   };
   render();
-  talk?.bind({handle,context});
+  talk?.bind({handle:(text,heard)=>handle(text,heard),context,paused:()=>paused,handlesRest:true,
+    speaking(active) {if (pet) art.react(active?'talk':'idle');}});
   say(row.length===5 ? pet?'五颗果子都吃光啦！还要继续吗？':'作品已收藏！说“表演”，看看它会做什么！' :
     pet?'我是豆豆！喂我汉字果，我就能长大。你也可以和我聊天哦！':'告诉我想造什么吧！试试说：“我要一座恐龙城堡。”',false);
   practice(turn);

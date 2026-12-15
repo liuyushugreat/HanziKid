@@ -63,7 +63,7 @@
       syncMusic();
     }
   });
-  const check=item=>echo.check(item);
+  const check=(item,initial)=>echo.check(item,false,{initial});
   const labyrinth=window.createMaze({
     syncMusic, sound, check:item=>echo.check(item,true), announce:echo.announce, explode,
     leave() {
@@ -518,14 +518,14 @@
       }
     }
   }
-  async function move(id, slot, clicked=false) {
+  async function move(id, slot, clicked=false, initial=null) {
     const sun = state.sunlight;
     if (pendingGame() || echo.busy()) return;
     // 最后一块先跟读再落位，取消或刷新不会提前结算、发奖或开下一关。
     const {slots}=state.round,lesson=target();
     const last=slot!==null && slots[slot]===null && !slots.includes(id) &&
       slots.filter(v=>v===null).length===1 && lesson.chars[id]===lesson.chars[slot];
-    if (last && !await check(lesson)) {
+    if (last && !await check(lesson,initial)) {
       select(null);
       bubble('再拼上最后一块，跟我读一句吧！',3500);
       return;
@@ -1020,13 +1020,13 @@
       pause:/^(?:暂停(?:游戏)?|休息一下|停一下)$/.test(name),
       resume:/^(?:继续(?:游戏|玩|考试)?|恢复游戏|接着玩)$/.test(name),
       replay:/^(?:再来一次|再玩一次|再来一局|再玩一局|重玩)$/.test(name),
-      listen:/^(?:再读一遍|再听一遍|听一听|读一读|读一下|读这个字|提示)$/.test(name),
+      listen:/^(?:再读一遍|再听一次|再听一遍|听一听|读一读|读一下|读这个字|提示)$/.test(name),
       build:/^(?:去|打开)?(?:建造|家园|盖房子|建造家园)$/.test(name),
       maze:/^(?:去|玩|进入)?(?:魔法汉字)?迷宫$/.test(name),
       race:/^(?:去|玩|进入)?(?:星轨)?飞车$/.test(name)
     };
   }
-  async function placeSpoken(cmd,heard) {
+  async function placeSpoken(cmd,heard,input) {
     if (!playing() || pendingGame() || drag) return false;
     const {chars,pinyin}=target(), {slots}=state.round;
     const empty=chars.map((_,i)=>i).filter(i=>slots[i]===null);
@@ -1035,15 +1035,15 @@
     const fits=indices=>indices.length===cmd.raw.length && indices.every((slot,i)=>
       cmd.raw[i]===chars[slot] || (Array.isArray(syllables) && syllables.length===indices.length &&
         syllables[i]===pinyin[slot] && /^\p{Script=Han}$/u.test(cmd.raw[i])));
-    let fill;
-    if (cmd.raw.length>1 && fits(chars.map((_,i)=>i))) fill=empty;
+    let fill,initial=null;
+    if (cmd.raw.length>1 && fits(chars.map((_,i)=>i))) {fill=empty;initial=input;}
     else if (cmd.raw.length>1 && fits(empty.slice(0,cmd.raw.length))) fill=empty.slice(0,cmd.raw.length);
     else {
       const slot=empty[cmd.match(empty.map(i=>chars[i]))];
       if (slot===undefined) return false;
       fill=[slot];
     }
-    for (const slot of fill) await move(findPiece(slot),slot);
+    for (const slot of fill) await move(findPiece(slot),slot,false,initial);
     return true;
   }
   const scene=()=>maze.open ? labyrinth : exam.open ? moleGame : race.open ? flight :
@@ -1052,7 +1052,11 @@
     if (panel.open) return {scene:$('heading').textContent,target:scene()?.context().target || target().text};
     return scene()?.context() || {scene:playing()?'汉字拼句':'拼句完成',target:target().text};
   }
-  async function handle(text,heard) {
+  function paused() {
+    return panel.open && /设置|休息/.test($('heading').textContent) ||
+      [race,snake,exam,maze].some(el=>el.open && el.dataset.mode==='paused');
+  }
+  async function handle(text,heard,input) {
     if (echo.busy() || document.hidden) return false;
     const cmd=command(text,heard), {name}=cmd;
     if (!name) return false;
@@ -1068,8 +1072,27 @@
       return true;
     }
     const game=scene();
+    const intent=window.EchoScore.intent(heard.han);
+    if (intent==='slow' || intent==='help' || intent==='repeat') {
+      if (!game) {
+        if (intent==='help' && playing()) $('hero').click();
+        else readSentence(intent==='slow'?.72:1);
+        return true;
+      }
+      if (maze.open) return labyrinth.command({...cmd,name:'去读'});
+      if (intent==='slow' || intent==='help') {
+        const py=game.context().pinyin;
+        const clip=window.snakeVoiceClips?.[py];
+        if (clip) {playClip($('snakeVoice'),[clip[0],clip[2]-.07],()=>{},null,.75);return true;}
+      }
+      cmd.listen=true;
+    }
     if (game) return game.command(cmd);
     if (C.examDue(state) && (cmd.back || cmd.maze || cmd.race || name==='贪吃蛇')) openExam();
+    else if (/^(?:去|打开|进入|玩)?(?:魔法宠物|宠物|小龙|豆豆|语音创造世界|创造世界)$/.test(name)) {
+      if (pendingGame()) enterBonus();
+      else document.querySelector(`a[href*="mode=${name.endsWith('世界')?'build':'pet'}"]`).click();
+    }
     else if (cmd.back || name==='返回识字乐园') document.querySelector('a[href="index.html"]').click();
     else if (cmd.pause || name==='设置') $('settings').click();
     else if (cmd.build) enterHome();
@@ -1098,9 +1121,14 @@
     }
     else if (cmd.listen || name==='帮帮我') $('hero').click();
     else if (/^(?:使用)?(?:能力|技能)$/.test(name) && !$('power').disabled) $('power').click();
-    else return placeSpoken(cmd,heard);
+    else {
+      const clean=window.EchoScore.answer(target(),heard);
+      if (clean?.han && clean.han!==cmd.raw && clean.han.length===target().chars.length)
+        return placeSpoken(command(clean.han,clean),clean,input);
+      return placeSpoken(cmd,heard,input);
+    }
     return true;
   }
-  window.HanziTalk?.bind({handle,context,audible:()=>state.speech});
+  window.HanziTalk?.bind({handle,context,paused,audible:()=>state.speech});
   begin();
 })();

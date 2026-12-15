@@ -359,7 +359,7 @@ window.createHome=function({save,sound,readAnswer,readWord,silence,speak,syncMus
     else if (/^(?:我的方块|方块|积木|砖块)$/.test(name)) shelf('brick');
     else if (name==='撤销') $('undoBuild').click();
     else if (name==='收回') $('recycle').click();
-    else if (name==='左转' || name==='右转') rotate((name==='左转'?-1:1)*Math.PI/2);
+    else if (/^(?:向|往)?[左右]转$/.test(name)) rotate((name.includes('左')?-1:1)*Math.PI/2);
     else if (/^(?:答题|玩一玩|认字|玩认字游戏)$/.test(name)) {
       const cell=state.land[view.hover]?.length ? view.hover : state.land.findIndex(col=>col.length);
       if (cell<0) {
@@ -390,6 +390,7 @@ window.createHome=function({save,sound,readAnswer,readWord,silence,speak,syncMus
     }
     return true;
   }
-  const context=()=>({scene:question?'家园认字答题':'建造家园',target:question?.char || (tab==='plan'?selection:C.rules.blocks[selection])});
+  const context=()=>({scene:question?'家园认字答题':'建造家园',target:question?.char || (tab==='plan'?selection:C.rules.blocks[selection]),
+    pinyin:question?.pinyin});
   return {open,command,context};
 };

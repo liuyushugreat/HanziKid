@@ -490,7 +490,7 @@
     let halfWidth=3, halfHeight=2.87, last, pending=null, activeUntil=0;
     let inView=true, sized=false, dpr=0, lost=false;
     const queue=[];
-    const starts={jump:-10,dance:-10,sleep:-10,fly:-10,love:-10,evolve:-10};
+    const starts={jump:-10,dance:-10,sleep:-10,fly:-10,love:-10,evolve:-10,spin:-10};
     let feedStart=-10;
     function update({level:next=level,food:count=food}={}) {
       if(disposed) return;
@@ -572,6 +572,8 @@
         if(queue.length) { label(queue[0]); feedStart=t; }
       }
       const bite=queue.length?t-feedStart:0;
+      const run=pulse(bite,1.74,.6),stride=run*sin(23*bite);
+      const spin=smooth((t-starts.spin)/1.37);
       const jumping=t-starts.jump, flying=t-starts.fly, dancing=t-starts.dance;
       const love=t-starts.love, evolve=t-starts.evolve;
       const nap=pulse(t-starts.sleep,4.6,.54);
@@ -592,10 +594,10 @@
         +nap*(.115+.019*sin(t*3))+.042*abs(sway);
       const breath=.013*sin(t*2.83);
       const growth=[1.025,1.029,1.019,1,1,.967][level];
-      const x=.029*sin(t*1.52)+.253*sway+.409*fly*sin(t*3.1);
+      const x=.029*sin(t*1.52)+.253*sway+.409*fly*sin(t*3.1)-run*min(.98,halfWidth*.27);
       dragon.scale.set(growth*(1+squash*.59),growth*(1-squash+breath),growth);
-      dragon.position.set(x,.075+lift*(level===5?.425:.537),0);
-      dragon.rotation.set(-.062*hop,.087*sin(t*1.446)+.277*sway,.023*sin(t*2)+.115*sway+.077*hop);
+      dragon.position.set(x,.075+lift*(level===5?.425:.537)+.09*abs(stride),.21*run);
+      dragon.rotation.set(-.062*hop,.087*sin(t*1.446)+.277*sway-.32*run+tau*spin,.023*sin(t*2)+.115*sway+.077*hop+.04*stride);
       shadow.position.x=x*.8;
       shadow.scale.setScalar(1-lift*.326);
       shade.opacity=.73-.36*lift;
@@ -618,9 +620,9 @@
         hinge.rotation.set(0,s*(.214+.142*sin(t*4.467)+fly*.62*sin(t*17)),
           s*(.114*sin(t*4.47)+fly*.337*sin(t*17)+.079*joy));
         arm.rotation.z=s*((level?.284:.645)+.891*joy+.123*sin(t*3.93+s)+sway*.736);
-        arm.rotation.x=-.241-.232*joy;
-        foot.position.y=.32+.21*max(0,s*sway)+.093*fly;
-        foot.rotation.x=.12*lift;
+        arm.rotation.x=-.241-.232*joy-.51*s*stride;
+        foot.position.y=.32+.21*max(0,s*sway)+.093*fly+.24*max(0,s*stride);
+        foot.rotation.x=.12*lift+.63*s*stride;
         ear.rotation.z=.074*sin(t*3.7+s)-.342*nap+.154*joy+.11*speech;
         brow.position.y=.068*speech+.063*joy;
         eye.visible=blink<.815;
@@ -634,7 +636,8 @@
       if(apple.visible) {
         const a=smooth((bite-.55)/.606);
         mouthAnchor.getWorldPosition(landing);
-        apple.position.set(-min(1.719,halfWidth-.729),1.277+.042*sin(10*t),1.967).lerp(landing,a);
+        apple.position.set(-min(1.48+.79*smooth(bite/.53),halfWidth-.655),
+          1.224+.22*abs(sin(10*bite)),1.967).lerp(landing,a);
         apple.position.y+=.439*sin(a*PI);
         apple.scale.setScalar(smooth(bite/.162)*(1-smooth((bite-.766)/.39)));
         apple.quaternion.copy(camera.quaternion);

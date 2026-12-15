@@ -194,7 +194,22 @@ window.EchoScore=(()=>{
     const margin=Math.max(0,best-other-1)/(other+2);
     return clamp(Math.round(100-Math.max(0,best-3)*1.65-60*margin),0,100);
   }
+  const passMark=65;
   const flat=py=>py.normalize('NFD').replace(/[\u0300\u0301\u0304\u030c]/g,'');
+  // 不用“是否含有答案”判断孩子在干什么。所有页面先处理这些独立的话语。
+  function intent(raw) {
+    const text=String(raw||'').replace(/[\s\p{P}]/gu,'').replace(/^[嗯呃唔]+/,'')
+      .replace(/^(?:小龙)?豆豆/,'').replace(/^(?:请你?|帮我)/,'').replace(/[呀吧哦啦]+$/,'');
+    if (/^(?:我想想(?:看)?|让我想想|我知道了?|我会了?|等一下|我再来|我再试试|不对|啊|呃|嗯|哦)*$/.test(text)) return 'wait';
+    if (/^(?:关掉|关闭|关上)(?:麦克风|语音陪学)$/.test(text)) return 'off';
+    if (/^(?:暂停(?:游戏|学习|跟读|朗读)?|停一下|(?:我|有点|我有点|我太)?(?:好)?(?:累|困)了?|(?:我想)?休息(?:一下|一会儿?)?|先不读了)$/.test(text)) return 'pause';
+    if (/^(?:继续(?:游戏|学习|读|跟读|玩|考试)?|接着读|我准备好了|开始跟读|恢复游戏)$/.test(text)) return 'resume';
+    if (/^(?:返回|不读了|退出(?:跟读|游戏)?)$/.test(text)) return 'back';
+    if (/^(?:再|读|说|再读|再说)?慢(?:一点儿?|点儿?|些|一些)?(?:读|说|再读一遍)?$|^慢慢读$/.test(text)) return 'slow';
+    if (/^(?:再|重新)?(?:读|念|听|说)(?:一遍|一次|一下|一听|一读)$|^再来一次$/.test(text)) return 'repeat';
+    if (/不会(?:读|念|拼)?|不认识|怎么(?:读|念|拼)|帮帮我|给我?个?提示|听拼读|^提示$|没听清/.test(text)) return 'help';
+    return '';
+  }
   // SenseVoice 有时把声母、韵母也写成汉字（如「鸡衣啊家」）。
   // 只接受可拼出本题音节的前缀，不能因为闲聊的最后一个字碰巧相同就通过。
   function spelling(py,prefix) {
@@ -220,13 +235,13 @@ window.EchoScore=(()=>{
     }
     const drop=n=>{han=han.slice(n);pinyin=pinyin.slice(n);};
     // 明确改口才重新起算，最后一次作答即使读错也必须保留。
-    const correction=/不对|(?:说|读|念)错了?|错了|重来|重新(?:读|念)|再(?:来|读|念)一(?:遍|次)|不是[^是]{0,6}是/g;
+    const correction=/不对|(?:说|读|念)错了?|错了|重来|重新(?:读|念)|我再来(?:一遍|一次)?|再(?:来|读|念)一(?:遍|次)|不是[^是]{0,6}是/g;
     let restart=0;
     for(const m of han.matchAll(correction)){
       if(!target.includes(m[0]))restart=m.index+m[0].length;
     }
     drop(restart);
-    const lead=/^(?:我知道[了啦]?|我会(?:读|念)[了啦]?|我来(?:读|念)|这个字(?:读|念|叫|是)|答案是|应该是|我觉得是|[哦噢啊])/;
+    const lead=/^(?:我想想看?|让我想想|我知道[了啦]?|我会(?:读|念)[了啦]?|我来(?:读|念)|这个字(?:读|念|叫|是)|答案是|应该是|我觉得是|[哦噢啊])/;
     while(han && han!==target){
       const m=han.match(lead);
       if(!m || target.startsWith(m[0]))break;
@@ -240,7 +255,24 @@ window.EchoScore=(()=>{
       pinyin.pop();
     }
     if(item.char && spelling(item.pinyin,pinyin.slice(0,-1)))drop(han.length-1);
+    // “mén，门”有时被听写成“门门”或“们门”；只合并相同的音节。
+    if(item.char && han.length>=2 && han.length<=3 && pinyin.every(py=>flat(py)===flat(item.pinyin)))drop(han.length-1);
     return {han,pinyin,text:han};
+  }
+  function classify(item,heard) {
+    if(heard?.voice===false || !heard?.han)return 'wait';
+    const target=item.char||item.chars.join('');
+    if(heard.han===target)return 'answer';
+    const command=intent(heard.han);
+    if(command)return command;
+    const clean=answer(item,heard);
+    if(!clean?.han)return 'wait';
+    if(clean.han===target)return 'answer';
+    if(/我今天|看到|看见|我喜欢|我不想|我想要|我要|我好累|为什么|什么|豆豆|讲故事|换成|下一题|下一句|第.+个|[吗呢]$/.test(heard.han))return 'chat';
+    if(item.char)return clean.han.length===1?'answer':'chat';
+    // 短指令、旁白和低相关对白不能消耗答题次数。
+    if(clean.han.length>target.length || coverage(item,clean)<.32)return 'chat';
+    return 'answer';
   }
   // 同音字如「家」「加」等价。保留单字取末音的接口，联合计分另核验前缀。
   function coverage(item,heard) {
@@ -264,27 +296,31 @@ window.EchoScore=(()=>{
   function combine(acoustic,item,heard) {
     if(!Number.isFinite(acoustic))return null;
     if(!heard)return acoustic;
-    // 极短孤立音的听写缺乏上下文（如 wǒ 常被转成「过」）。仅限 VAD 确认的
-    // 一次短发声，且音色、声调和与竞争音的差距都达标；长句或改口不能走此分支。
-    if(item.char && heard.voice && heard.han?.length<=1 && heard.end-heard.start<=16000 &&
-       acoustic>=93)return acoustic;
+    if(heard.voice===false)return null;
     const clean=answer(item,heard);
     if(!clean?.han)return null;
+    if(classify(item,heard)!=='answer')return null;
     const match=coverage(item,clean);
     if(item.char){
-      if(clean.han.length!==1)return 0;
       if(match<1){
+        // 经标准录音确认的极短同一误转写，不能作为任意错误字的豁免。
+        if(item.pinyin==='wǒ' && heard.han==='过' && heard.voice &&
+           heard.end>heard.start && heard.end-heard.start<=16000 && acoustic>=93)return acoustic;
         // 轻微的平翘舌、前后鼻音或声调偏差，由声学证据共同决定。
         const near=py=>flat(py).replace(/^([zcs])h/,'$1').replace(/([aei]n)g$/,'$1');
         if(near(item.pinyin)===near(clean.pinyin[0]))return Math.round(.75*acoustic+18);
-        return Math.round(.65*acoustic);
+        if(acoustic>=93 && heard.voice && heard.han.length===1)return null;
+        return Math.min(passMark-1,Math.round(.6*acoustic));
       }
-    }else if(clean.han.length>item.chars.length){
-      // 不允许一段闲聊包含正确句子就过关。
-      return Math.round(.65*acoustic*match);
+    }else{
+      // 即便只漏一个字，短句也不能因相似度刚过线而过关。调换字序同理。
+      const swapped=clean.han!==item.chars.join('') &&
+        [...clean.han].sort().join('')===[...item.chars].sort().join('');
+      if(clean.han.length!==item.chars.length || swapped)return Math.min(passMark-1,Math.round(acoustic*match));
     }
     // 转写吻合可以鼓励发音尚不熟练的孩子，但不能单凭文字或高声学分过关。
     return Math.round(Math.min(match*100,acoustic+35,70*match+.3*acoustic));
   }
-  return {features,score,coverage,combine,answer,threshold:maze=>70};
+  return {features,score,coverage,combine,answer,intent,classify,threshold:()=>passMark,
+    passes:points=>Number.isFinite(points) && points>=passMark};
 })();

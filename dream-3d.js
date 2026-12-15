@@ -447,7 +447,8 @@
       plaque(walls,stone,0,.303,1.862,[[-2.46,0],...opening,[2.46,0],[2.46,3.04],[-2.46,3.04]],.312,.01);
       palace(walls);
       const door = group(gate,0,.314,1.817,m => {
-        const open = max(smooth(entry*3),smooth(play*1.65));
+        const reveal=blocks.at(-1)?.name==='门' ? smooth((time-built-.35)/.55)*(1-smooth((time-built-2.3)/.8)) : 0;
+        const open = max(smooth(entry*3),smooth(play*1.65),reveal);
         m.scale.y=max(.002,1-open);
         m.position.y=.314+open*2.62;
         m.visible=open<.999;
@@ -709,6 +710,30 @@
     }
 
     const builders = {castle,rocket,train,bridge,tree,ship};
+    // 只用本轮已经读对的字做积木。作品集复用原来的五个字，不依赖当前课题。
+    const blocks=[], cube=new T.BoxGeometry(.91,.91,.91);
+    function setLetters(letters) {
+      if (blocks.map(b=>b.name).join('')===letters.join('')) return;
+      for (const block of blocks) {
+        scene.remove(block);
+        block.material.map.dispose();
+        block.material.dispose();
+      }
+      blocks.length=0;
+      letters.forEach((ch,i)=>{
+        const face=document.createElement('canvas');
+        face.width=face.height=256;
+        const c=face.getContext('2d');
+        c.fillStyle=spectrum[i]; c.fillRect(0,0,256,256);
+        c.fillStyle=white; c.beginPath(); c.roundRect(14,14,228,228,33); c.fill();
+        c.fillStyle=ink; c.font='bold 183px "Microsoft YaHei",sans-serif';
+        c.textAlign='center';c.textBaseline='middle';c.fillText(ch,128,139);
+        const map=new T.CanvasTexture(face);
+        map.colorSpace=T.SRGBColorSpace;
+        const block=new T.Mesh(cube,new T.MeshPhongMaterial({map,shininess:22}));
+        block.name=ch; scene.add(block); blocks.push(block);
+      });
+    }
     function clearWorld() {
       island.clear();
       for (const {mesh} of batches) mesh.geometry.dispose();
@@ -720,6 +745,7 @@
       const theme = Object.hasOwn(themes,plan.style) ? plan.style : style || 'dino';
       const tint = Object.hasOwn(colors,plan.color) ? colors[plan.color] : paint || colors.green;
       const steps = clamp(Math.trunc(plan.steps ?? level) || 0,0,5);
+      setLetters((plan.letters||[]).slice(0,steps));
       const rebuild = kind!==next || style!==theme || paint!==tint;
       if (!rebuild && steps===level) return;
       if (rebuild) {
@@ -746,6 +772,7 @@
       zoom=magnify=1;
       level=steps;
       layers.forEach((g,i)=>{g.visible=!level || i<=level;});
+      if (kind==='castle' && blocks[0]?.name==='门') layers[3].visible=true;
       for (const {mesh,mask} of batches) if (mask) {
         mesh.material=level ? solid : ghost;
         mesh.castShadow=!!level;
@@ -824,6 +851,13 @@
       zoom=mix(zoom,magnify,follow); look=mix(look,pan,follow);
       const align=smooth(entry*2.4), push=smooth((entry-.38)/.62);
       const a=Math.atan2(sin(yaw),cos(yaw))*(1-align)+.044*sin(.84*time)*(1-align);
+      blocks.forEach((block,i)=>{
+        block.visible=entry<.15 && play<.15;
+        const angle=a+(i-(blocks.length-1)/2)*.234;
+        const drop=i===level-1 ? 1-smooth(age/.8):0;
+        block.position.set(4.73*sin(angle),.66+.055*sin(3*time+i)+drop*3.3,4.73*cos(angle));
+        block.rotation.set(-.08,angle+drop*TAU,.04*sin(2*time+i));
+      });
       const b=mix(pitch,.04,align);
       const top=heights[kind]+(kind==='rocket'?travel:0);
       const focus=(top-(kind==='train'?3.45:2.66))*.5+island.position.y;
@@ -972,6 +1006,7 @@
       canvas.style.touchAction=oldTouch;
       pointers.clear();
       clearWorld();
+      setLetters([]); cube.dispose();
       for (const resource of [sky,solid,depth,ghost,sparks.geometry,sparks.material,sparks,key.shadow,renderer]) resource.dispose();
     }
     try {

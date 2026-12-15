@@ -561,6 +561,6 @@ window.createStarRace = function (callbacks) {
     return true;
   }
   const context=()=>({scene:mode==='ready'?'组装飞车':mode==='paused'?'飞车暂停':'星轨飞车',
-    target:mode==='ready'?letters.join(''):quiz[index]?.char || ''});
+    target:mode==='ready'?letters.join(''):quiz[index]?.char || '',pinyin:mode==='drive'?quiz[index]?.pinyin:null});
   return {open,command,context};
 };
