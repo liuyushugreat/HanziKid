@@ -1,7 +1,7 @@
 // 星轨飞车：用透视投影绘制立体赛道、方块和车身，不需要 WebGL、网络或外部模型。
 window.createStarRace = function (callbacks) {
   'use strict';
-  const {sound,syncMusic,finish,exit,questions,readAnswer,silence} = callbacks;
+  const {sound,syncMusic,finish,exit,questions,readAnswer,silence,check} = callbacks;
   const $ = id => document.getElementById(id);
   const dialog = $('race'), canvas = $('orbit'), ctx = canvas.getContext('2d');
   const sky = document.createElement('canvas');
@@ -12,7 +12,7 @@ window.createStarRace = function (callbacks) {
   let w,h,unit,frame,last,letters,quiz,mode,elapsed,travel;
   let lane,car,progress,index,boost,particles,goBuild;
   let parts, rotation, swipe, launchTime;
-  let reaction;
+  let reaction,testing=false;
 
   function setMode(value) {
     mode = dialog.dataset.mode = value;
@@ -86,11 +86,17 @@ window.createStarRace = function (callbacks) {
     const current=reaction;
     readAnswer(quiz[index],()=>{ current.done=true; });
   }
-  function choose(i) {
-    if (mode!=='drive' || reaction || !quiz[index]?.choices[i]) return;
+  async function choose(i) {
+    if (testing || mode!=='drive' || reaction || !quiz[index]?.choices[i]) return;
     lane=i-1;
     const q=quiz[index];
     const correct=q.choices[i]===q.char;
+    if (correct) {
+      testing=true;
+      const passed=await check(q);
+      testing=false;
+      if (!passed || !dialog.open || quiz[index]!==q) return;
+    }
     reaction={correct,age:0,done:false};
     const button=choices.children[i];
     button.className=correct?'hit':'miss';
@@ -226,7 +232,7 @@ window.createStarRace = function (callbacks) {
     exit(goBuild);
   };
   document.addEventListener('visibilitychange',()=>{
-    if (document.hidden && dialog.open && mode==='drive') pause();
+    if (document.hidden && dialog.open && mode==='drive' && !testing) pause();
   });
 
   // 远景只在尺寸改变时绘制；星空、环形行星和像素城市使用分层剪影。
@@ -522,7 +528,7 @@ window.createStarRace = function (callbacks) {
     if (!dialog.open) return;
     const dt=Math.max(0,Math.min(.08,(now-last)/1000));
     last=now;
-    if (mode!=='paused') advance(dt);
+    if (mode!=='paused' && !testing) advance(dt);
     draw();
     frame=requestAnimationFrame(loop);
   }

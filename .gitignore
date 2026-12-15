@@ -12,3 +12,29 @@ build/
 
 # 日志
 *.log
+
+# 本机 AI、识别模型、虚拟环境与个人数据，不随游戏分发
+__pycache__/
+*.pyc
+.venv/
+env/
+models/
+sensevoice/
+*.onnx*
+*.bin
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.tar.bz2
+recordings/
+*.wav
+*.pcm
+*.webm
+*.m4a
+*.ogg
+*.mp3
+!echo-voice.mp3
+!maze-magic.mp3
+*.json
+本游戏github仓库.md.txt

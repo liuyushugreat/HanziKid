@@ -24,6 +24,7 @@
   var playIndex = 0;
   var allCards = [];
   var currentCard = null;
+  var echo = window.createEcho({onChange: function (busy) { if (busy) stopSpeech(); }});
 
   /* ---------- 已掌握进度 ---------- */
   var STORAGE_KEY = 'shizi-mastered-v1';
@@ -106,7 +107,7 @@
   function speakFresh(text, opts) {
     if (!synth) return;
     synth.cancel();
-    setTimeout(function () { speakUtterance(text, opts); }, 60);
+    setTimeout(function () { if (!echo.busy()) speakUtterance(text, opts); }, 60);
   }
 
   function stopSpeech() {
@@ -171,7 +172,8 @@
     var starBtn = document.createElement('button');
     starBtn.className = 'btn btn-star';
     starBtn.textContent = '⭐';
-    starBtn.title = '标记已掌握';
+    starBtn.title = '跟读到 90 分标记已掌握，再点可取消';
+    starBtn.setAttribute('aria-pressed', String(mastered.has(idx)));
 
     top.appendChild(num);
     top.appendChild(readBtn);
@@ -222,7 +224,15 @@
     card.appendChild(sentence);
 
     readBtn.addEventListener('click', function (ev) { ev.stopPropagation(); readSentence(card); });
-    starBtn.addEventListener('click', function (ev) { ev.stopPropagation(); toggleMastered(card, idx); });
+    starBtn.addEventListener('click', async function (ev) {
+      ev.stopPropagation();
+      if (!mastered.has(idx)) {
+        var lesson = {text:item.t, chars:Array.from(item.t).filter(ch => /\p{Script=Han}/u.test(ch)), pinyin:pys};
+        if (!await echo.check(lesson)) return;
+      }
+      toggleMastered(card, idx);
+      starBtn.setAttribute('aria-pressed', String(mastered.has(idx)));
+    });
     sentence.addEventListener('click', function () { readSentence(card); });
 
     if (mastered.has(idx)) card.classList.add('mastered');
@@ -375,5 +385,5 @@
   refreshVoices();
 
   renderAll();
-  statusBar.textContent = '👋 点卡片上的「🔊 朗读」听整句，点任意汉字听单字发音，⭐ 标记已掌握。';
+  statusBar.textContent = '👋 点「🔊 朗读」听整句，点汉字听字音，点 ⭐ 跟读到 90 分就能点亮星星。';
 })();

@@ -20,6 +20,15 @@ main { display:flex; flex-direction:column; min-height:100vh; min-height:100svh;
   background:linear-gradient(#45b6f9 0%,#69d5ff 34%,#b4f3ff 68%,#fff7ba)
 }
 #scenery { position:absolute; inset:0; width:100%; height:100% }
+#mazeGate { position:absolute; inset:0; width:100%; height:100% }
+#mazeGate span {
+  position:absolute; right:9%; top:29%; transform:rotate(4deg);
+  padding:.18em .66em .32em; font-size:clamp(14px,1.2vw,21px);
+  color:#fff9a8; background:linear-gradient(#934afb,#5d28bc);
+  border:2px solid #fffceb; border-radius:2em; box-shadow:0 3px #3b236c;
+  text-shadow:0 2px #391563
+}
+#mazeGate:is(:hover,:focus-visible) span { transform:rotate(-3deg) scale(1.09) }
 header,.btn,.meter,h1,h2,.tools,.sign span,.actions,.dialog-head,#summary,#friends,.loot-item {
   display:flex; align-items:center; justify-content:center; gap:.48em
 }
@@ -94,7 +103,7 @@ h1 span { color:#ffe342 }
 #friends button { font-size:15px; display:grid; justify-items:center; padding:6px; border-radius:8px }
 #friends button.active { background:#c4ee87; box-shadow:0 0 0 2px #43802b }
 #friends canvas { width:58px }
-#village { position:absolute; bottom:16%; right:23%; width:18%; max-width:340px }
+#village { position:absolute; bottom:16%; right:23%; width:18%; max-width:340px; pointer-events:none }
 #bubble {
   position:absolute; bottom:44%; left:calc(44% + clamp(74px,11.5vh,138px)); z-index:1;
   background:#fffef4; border:3px solid var(--ink); border-radius:16px; padding:.65em .95em;
@@ -347,4 +356,24 @@ dialog .btn { margin:5px auto; font-size:.94em }
 @media(prefers-reduced-motion:reduce) {
   *,*:after { animation:none!important; transition:none!important }
   .spark,.firework { display:none }
+}
+.adventure-links {
+  display:flex; position:relative; z-index:2; gap:.7em; width:max-content; margin:12px auto 0;
+  font-size:clamp(14px,1.18vw,20px)
+}
+.adventure-links .btn { height:2.55em; padding-inline:.65em }
+.world,.multi .world { min-height:clamp(330px,24vw,435px) }
+@media(min-width:881px) {
+  .hero { height:min(48%,215px) }
+  .adventure-links { margin-top:9px }
+}
+@media(max-width:880px) {
+  .world,.multi .world { min-height:336px }
+  #mazeGate span { right:3%; top:33% }
+}
+@media(max-width:680px) {
+  .world,.multi .world { min-height:390px }
+  .adventure-links { margin-top:0 }
+  #mazeGate span { top:39%; right:auto; left:6% }
+  #bubble,.multi #bubble { bottom:45%; max-height:16%; overflow:auto }
 }

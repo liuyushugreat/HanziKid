@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; media-src 'self' file:; connect-src http://127.0.0.1:18765; base-uri 'none'; form-action 'none'">
+  <title>425 字冒险 · 儿童识字乐园</title>
+  <link rel="icon" href="grass.svg">
+  <link rel="stylesheet" href="adventure.css">
+  <link rel="stylesheet" href="echo.css">
+  <link rel="stylesheet" href="pointer.css">
+</head>
+<body>
+  <header>
+    <a id="back" href="index.html" aria-label="返回主页">‹</a>
+    <h1 id="title"></h1>
+    <button id="book">📖 <span id="total"></span></button>
+    <button id="music" aria-label="背景音乐" aria-pressed="true">♫</button>
+  </header>
+  <main>
+    <section class="land">
+      <div class="view">
+        <canvas id="island" tabindex="0" role="button" aria-label="和小岛互动"></canvas>
+        <div class="rank"><b id="rank"></b><span id="stars"></span></div>
+        <div class="turn" id="turn" hidden>
+          <button id="left" aria-label="向左转">↶</button>
+          <button id="right" aria-label="向右转">↷</button>
+        </div>
+        <button id="play" hidden>✨ 玩一玩</button>
+        <div id="pop" aria-hidden="true"></div>
+      </div>
+      <div class="chat">
+        <button id="reply" aria-label="重听伙伴说话"><span id="line" role="status"></span> 🔊</button>
+        <div class="talk">
+          <button id="mic" class="primary"></button>
+          <button id="write" aria-label="打字或选择话题">💬 <span id="topic"></span></button>
+          <button id="shelf"></button>
+        </div>
+        <small id="engine"></small>
+      </div>
+    </section>
+    <section class="lesson">
+      <div class="mission"><h2 id="mission"></h2><span id="mode"></span></div>
+      <div id="meter" aria-label="本轮进度"></div>
+      <div class="task">
+        <p id="prompt"></p>
+        <button id="glyph" aria-label="听拼读"><span id="py"></span><strong id="char"></strong></button>
+        <div id="choices"></div>
+        <button id="sentence"></button>
+      </div>
+      <div class="controls">
+        <button id="hint"></button>
+        <button id="read" class="primary"></button>
+      </div>
+      <p class="foot" id="tip" role="status"></p>
+    </section>
+  </main>
+  <dialog id="sheet" aria-labelledby="heading">
+    <div class="sheet-top"><h2 id="heading"></h2><button id="close" aria-label="关闭">×</button></div>
+    <div id="content"></div>
+  </dialog>
+  <audio id="track" loop preload="none"></audio>
+  <script src="data.js"></script>
+  <script src="game-data-adapter.js"></script>
+  <script src="lesson-voice.js"></script>
+  <script src="snake-voice.js"></script>
+  <script src="echo-voice.js"></script>
+  <script src="echo-refs.js"></script>
+  <script src="echo-score.js"></script>
+  <script src="echo.js"></script>
+  <script src="adventure-course.js"></script>
+  <script src="adventure-director.js"></script>
+  <script src="pet-art.js"></script>
+  <script src="dream-art.js"></script>
+  <script src="adventure.js"></script>
+</body>
+</html>

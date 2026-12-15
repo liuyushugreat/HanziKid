@@ -1,5 +1,5 @@
 'use strict';
-window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,hit,leave}) {
+window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,check,hit,leave}) {
   const $=id=>document.getElementById(id);
   const dialog=$('exam'),field=$('moleField'),hammer=$('mallet'),card=$('moleCard');
   const toy=hammer.querySelector('.mallet-toy');
@@ -18,17 +18,20 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,hit,l
     win:{text:'胜利啦！',clip:[2.783,3.548],min:930},
     miss:{text:'错啦，你吃粑粑！',clip:[3.773,5.376],min:950}
   };
-  let gate,target,mode,resumeMode,timer,hammerTimer,attempts,chosen,matched,hasVoice;
+  let gate,target,mode,resumeMode,timer,hammerTimer,attempts,chosen,hasVoice;
+  let phase=0;
+  const active=id=>dialog.open && phase===id;
 
   function setMode(next) {
     mode=dialog.dataset.mode=next;
     field.inert=mode!=='play';
     $('moleListen').disabled=mode!=='play' || !hasVoice;
-    $('molePause').disabled=mode==='first';
+    $('molePause').disabled=mode==='first' || mode==='checking';
     $('molePause').textContent=mode==='paused'?'▶':'Ⅱ';
     $('molePause').setAttribute('aria-label',mode==='paused'?'继续':'暂停');
     card.hidden=mode!=='paused' && mode!=='first';
-    if (!card.hidden) hideHammer();
+    if (!card.hidden || mode==='checking') hideHammer();
+    return ++phase;
   }
   function progress() {
     const n=gate.words.length;
@@ -58,52 +61,65 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,hit,l
   }
   function play() {
     setMode('play');
-    tip.textContent=attempts ? '再试一次，星星还在哦！' : `敲对 ${gate.words.length} 个字就过关，不限时！`;
+    tip.textContent=attempts ? '再试一次，星星还在哦！' : `敲对 ${gate.words.length} 个字并跟读过关，不限时！`;
   }
   // 动画和配音都结束才进入下一步。暂停时取消定时器，恢复时只重放当前阶段。
   function line(name) {
-    setMode(name);
+    const id=setMode(name);
     tip.textContent=lines[name].text;
-    if (name==='win') {
-      progress();
-      fireworks(chosen);
-      sound([659,880,1047,1318]);
-    }
     const start=performance.now();
     voice(lines[name],()=>{
-      if (mode!==name) return;
+      if (!active(id)) return;
       timer=setTimeout(()=>{
-        if (mode!==name) return;
-        if (name==='ouch') return line('win');
-        if (name==='start') return play();
-        spellTarget();
+        if (!active(id)) return;
+        if (name==='ouch') return checkTarget();
+        if (name==='miss') return spellTarget();
+        if (name==='win') {
+          if (gate.score===gate.words.length) return done();
+          question();
+        }
+        play();
       },Math.max(0,lines[name].min-(performance.now()-start)));
     });
   }
+  async function checkTarget() {
+    // 敲中先播放“哎呀”，跟读框接着示范同一段拼读；通过才存分、庆祝。
+    const id=setMode('checking');
+    const {char,pinyin}=target;
+    tip.textContent=`跟我拼一拼：${pinyin}`;
+    let passed;
+    try { passed=await check({char,pinyin}); }
+    catch { passed=false; }
+    if (!active(id)) return;
+    if (passed!==true || !hit(char)) {
+      chosen.classList.remove('hit');
+      if (attempts>=2) chosen.classList.add('help');
+      return play();
+    }
+    progress();
+    fireworks(chosen);
+    sound([659,880,1047,1318]);
+    line('win');
+  }
   function spellTarget() {
-    // 命中时分数已更新；正误都读这一锤的目标，读完才换题或允许重试。
-    setMode('spell');
+    // 敲错时仍拼读目标字，读完再允许重试。
+    const id=setMode('spell');
     tip.textContent=`跟我拼一拼：${target.pinyin}`;
     spell(target,()=>{
-      if (mode!=='spell') return;
-      if (matched) {
-        if (gate.score===gate.words.length) return done();
-        question();
-      } else {
-        chosen.classList.remove('miss');
-        if (attempts>=2) holes.find(h=>h.getAttribute('aria-label')===target.char).classList.add('help');
-      }
+      if (!active(id)) return;
+      chosen.classList.remove('miss');
+      if (attempts>=2) holes.find(h=>h.getAttribute('aria-label')===target.char).classList.add('help');
       play();
     });
   }
   function done() {
-    setMode('won');
+    const id=setMode('won');
     tip.textContent=gate.to==='learn'?'满星过关！继续冒险！':'满星过关！去建造吧！';
     sound([523,659,784,1047,1318,1568]);
-    timer=setTimeout(()=>dialog.close(),1050);
+    timer=setTimeout(()=>{ if (active(id)) dialog.close(); },1050);
   }
   function strike(hole,event) {
-    if (mode!=='play') return;
+    if (!dialog.open || mode!=='play') return;
     const char=hole.getAttribute('aria-label');
     chosen=hole;
     if (event.detail===0 || hammer.hidden) {
@@ -119,8 +135,7 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,hit,l
         {rotate:'0deg',translate:'0 0'}],{duration:280});
     }
     silence();
-    matched=hit(char);
-    if (matched) {
+    if (char===target.char) {
       hole.classList.remove('help');
       hole.classList.add('hit');
       sound([290,493]);
@@ -188,7 +203,8 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,hit,l
     if (mode==='play') listen(target);
   };
   function pause() {
-    if (mode==='first') return;
+    // 跟读框在切后台时自己暂停，避免恢复后重复开一轮跟读。
+    if (mode==='first' || mode==='checking') return;
     if (mode==='paused') {
       if (resumeMode==='play') play();
       else if (resumeMode==='spell') spellTarget();
@@ -207,6 +223,9 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,hit,l
   }
   $('molePause').onclick=pause;
   $('moleContinue').onclick=()=>mode==='first'?dialog.close():pause();
+  dialog.onkeydown=e=>{
+    if (e.repeat && (e.key==='Enter' || e.code==='Space')) e.preventDefault();
+  };
   dialog.oncancel=e=>{
     e.preventDefault();
     if (mode!=='paused') pause();
@@ -218,6 +237,7 @@ window.createMoleExam=function({syncMusic,silence,sound,voice,listen,spell,hit,l
     }
   });
   dialog.onclose=()=>{
+    if (dialog.open) return; // 旧局的 close 事件不能打断重新开始的考试。
     clearTimeout(timer);
     silence();
     hideHammer();

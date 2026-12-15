@@ -54,12 +54,36 @@
   document.querySelectorAll('[data-sprite]').forEach(c => art.sprite(c, c.dataset.sprite));
 
   // 背景音乐与方块音效、朗读各自独立。页面只维护一个循环播放器。
-  const race = $('race'), snake = $('snake'), builder = $('builder'), exam = $('exam');
+  const race = $('race'), snake = $('snake'), builder = $('builder'), exam = $('exam'), maze=$('maze');
   const pendingGame = () => C.examDue(state) || state.snake.pending || state.race.pending;
+  const echo=window.createEcho({
+    audible:()=>state.speech,
+    onChange(busy) {
+      if (busy) silence();
+      syncMusic();
+    }
+  });
+  const check=item=>echo.check(item);
+  const labyrinth=window.createMaze({
+    syncMusic, sound, check:item=>echo.check(item,true), announce:echo.announce, explode,
+    leave() {
+      syncMusic();
+      if (!builder.open && pendingGame()) scheduleBonus();
+    }
+  });
+  function enterMaze() {
+    if (echo.busy() || maze.open) return;
+    if (!builder.open && pendingGame()) return enterBonus();
+    clearTimeout(bonusTimer);
+    clearDrag();
+    silence();
+    labyrinth.open();
+  }
+  $('mazeGate').onclick=enterMaze;
   let music = $('meadow');
   const raceMusic = $('raceMusic'), snakeMusic = $('snakeMusic'), homeMusic=$('homeMusic');
   const musicButton = $('music'), moleMusic=$('moleMusic');
-  const musicButtons = [musicButton,raceMusic,snakeMusic,homeMusic,moleMusic];
+  const musicButtons = [musicButton,raceMusic,snakeMusic,homeMusic,moleMusic,$('mazeMusic')];
   for (const btn of musicButtons.slice(1)) btn.append(musicButton.firstElementChild.cloneNode(true));
   const cheers = ['耶！你真棒！', '太厉害啦！', '哇！胜利啦！'];
   let cheer = null;
@@ -67,7 +91,7 @@
     music.volume = quiet ? .055 : race.open || exam.open ? .32 : .23;
   }
   function syncMusic() {
-    const track = exam.open ? $('moleBeat') : race.open ? $('turbo') : $('meadow');
+    const track = maze.open ? $('mazeTrack') : exam.open ? $('moleBeat') : race.open ? $('turbo') : $('meadow');
     if (music !== track) {
       music.pause();
       music = track;
@@ -77,11 +101,11 @@
       btn.setAttribute('aria-pressed',String(state.music));
       btn.title = state.music ? '关闭背景音乐' : '打开背景音乐';
     }
-    if (!state.music || document.hidden || exam.dataset.mode==='paused' || race.dataset.mode==='paused' ||
+    if (echo.busy() || !state.music || document.hidden || exam.dataset.mode==='paused' || race.dataset.mode==='paused' ||
         snake.dataset.mode==='paused' || (panel.open && !$('options').hidden)) {
       music.pause();
     } else if (music.paused) {
-      const btn = exam.open ? moleMusic : race.open ? raceMusic : snake.open ? snakeMusic : builder.open ? homeMusic : musicButton;
+      const btn = maze.open ? $('mazeMusic') : exam.open ? moleMusic : race.open ? raceMusic : snake.open ? snakeMusic : builder.open ? homeMusic : musicButton;
       music.play().catch(error => {
         if (error.name === 'NotAllowedError') btn.title = '点一下游戏画面开始播放音乐';
         if (error.name === 'NotSupportedError') btn.title = '无法播放背景音乐';
@@ -132,6 +156,19 @@
         osc.stop(t + .27);
       });
     } catch { /* 静音环境仍然可以拼字 */ }
+  }
+  function explode() {
+    sound([392,784,1175,1568]);
+    if (!state.sound || !audio) return;
+    const buf=audio.createBuffer(1,Math.round(audio.sampleRate*.34),audio.sampleRate);
+    const wave=buf.getChannelData(0);
+    for (let i=0;i<wave.length;i++) wave[i]=(Math.random()-.5)*.7*(1-i/wave.length)**3;
+    const pop=audio.createBufferSource(),filter=audio.createBiquadFilter();
+    pop.buffer=buf;
+    filter.frequency.setValueAtTime(2800,audio.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(120,audio.currentTime+.3);
+    pop.connect(filter).connect(audio.destination);
+    pop.start();
   }
   function stopSpeech() {
     speechId++;
@@ -503,9 +540,18 @@
       }
     }
   }
-  function move(id, slot, clicked=false) {
+  async function move(id, slot, clicked=false) {
     const sun = state.sunlight;
-    if (pendingGame()) return;
+    if (pendingGame() || echo.busy()) return;
+    // 最后一块先跟读再落位，取消或刷新不会提前结算、发奖或开下一关。
+    const {slots}=state.round,lesson=target();
+    const last=slot!==null && slots[slot]===null && !slots.includes(id) &&
+      slots.filter(v=>v===null).length===1 && lesson.chars[id]===lesson.chars[slot];
+    if (last && !await check(lesson)) {
+      select(null);
+      bubble('再拼上最后一块，跟我读一句吧！',3500);
+      return;
+    }
     if (!C.move(state,id,slot)) {
       select(null);
       if (slot !== null && target().chars[id] !== target().chars[slot]) hop('wiggle');
@@ -707,7 +753,7 @@
     const deadline = performance.now()+10000;
     // 等胜利配音和整句朗读结束后再进入本轮小游戏。
     function launch() {
-      if (!pendingGame() || panel.open || race.open || snake.open || builder.open || exam.open || document.hidden) return;
+      if (!pendingGame() || panel.open || race.open || snake.open || builder.open || exam.open || maze.open || echo.busy() || document.hidden) return;
       if (activeClip===lessonVoice || ((cheer || synth?.speaking) && performance.now()<deadline)) {
         bonusTimer=setTimeout(launch,200);
         return;
@@ -726,7 +772,7 @@
     }
   }
   const flight = window.createStarRace({
-    sound, syncMusic, readAnswer, silence, exit:leaveBonus,
+    sound, syncMusic, readAnswer, silence, check, exit:leaveBonus,
     questions: () => C.raceQuestions(state),
     finish() {
       const prize = C.finishRace(state);
@@ -735,7 +781,7 @@
     }
   });
   const orchard = window.createSnake({
-    sound, syncMusic, silence, exit:leaveBonus,
+    sound, syncMusic, silence, check, exit:leaveBonus,
     menu:()=>C.snakeMenu(state),
     say(key,text,phrase,done) {
       playClip($('snakeVoice'),window.snakeVoiceClips?.[key],text,done,phrase);
@@ -830,7 +876,7 @@
     show('collection','我的背包');
   };
   const home=window.createHome({
-    save, sound, readAnswer, silence, speak, syncMusic,
+    save, sound, readAnswer, silence, speak, syncMusic, check, enterMaze,
     leave(key) {
       world();
       if (race.open || snake.open) return;
@@ -842,7 +888,7 @@
     }
   });
   const moleGame=window.createMoleExam({
-    syncMusic, silence, sound,
+    syncMusic, silence, sound, check,
     voice({clip,text},done) {
       playClip($('moleVoice'),clip,text,done);
     },

@@ -1,0 +1,169 @@
+body:has(#maze[open]) { overflow:hidden }
+#maze {
+  --x:max(2.5vw,env(safe-area-inset-left),env(safe-area-inset-right));
+  --bottom:max(3vh,env(safe-area-inset-bottom));
+  --key:clamp(46px,7vmin,78px);
+  --outline:#251856;
+  --glass:linear-gradient(#342575ee,#21184bee);
+  position:fixed; inset:0; width:100%; height:100%; max-height:none; max-width:none;
+  border:0; border-radius:0; margin:0; padding:0; box-shadow:none; overflow:hidden;
+  background:#211752; color:white; touch-action:none; overscroll-behavior:contain;
+  font:800 clamp(16px,2.32vmin,26px)/1.35 "Microsoft YaHei","PingFang SC",sans-serif
+}
+#maze::backdrop { background:#211752 }
+.mz-world,.mz-stars { position:absolute; inset:0; width:100%; height:100% }
+.mz-world { pointer-events:auto; image-rendering:auto; touch-action:none }
+.mz-world:focus-visible { outline-offset:-4px }
+.mz-stars {
+  pointer-events:none;
+  background:
+    radial-gradient(circle at 19% 61%,#fff 0 1px,#ffefa677 2px,transparent 5px) 0 0 / 211px 223px,
+    radial-gradient(circle at 81% 13%,#ffefb7 0 1px,transparent 3px) 0 0 / 137px 171px;
+  animation:mz-sparkles 4s ease-in-out infinite alternate
+}
+@keyframes mz-sparkles {
+  from { opacity:.15 }
+  to { opacity:.85; transform:translateY(-1.2em) }
+}
+.mz-bar,.mz-bar button,.mz-score,.mz-guide,.mz-win,.mz-pad button {
+  display:flex; align-items:center; justify-content:center; gap:.5em
+}
+.mz-bar {
+  position:absolute; top:max(2.2vh,env(safe-area-inset-top)); inset-inline:var(--x);
+  white-space:nowrap; gap:.75em; pointer-events:none
+}
+#maze button {
+  --base:#5545be; --face:#8361ec; --rim:#d0beff;
+  color:#fff; pointer-events:auto; border:2px solid var(--outline); border-radius:.9em;
+  background:linear-gradient(var(--face),var(--base)); font-weight:900;
+  text-shadow:0 2px #1d154d60;
+  box-shadow:inset 0 0 0 2px var(--rim),inset 0 -5px #37206a44,0 3px var(--outline),0 6px 13px #1c104b52;
+  transition:filter .12s,translate .12s
+}
+#maze button:focus-visible { outline-color:#fff675 }
+@media (hover:hover) {
+  #maze button:hover { filter:brightness(1.12); translate:0 -2px }
+}
+#maze button:active { translate:0 3px }
+.mz-bar button { min-width:var(--key); height:var(--key) }
+.mz-back svg { transform:rotate(-90deg) }
+.mz-bar strong {
+  font-size:1.65em; font-weight:1000; letter-spacing:.05em; margin-right:auto;
+  paint-order:stroke fill; -webkit-text-stroke:.17em var(--outline);
+  text-shadow:0 .12em var(--outline),0 .2em #140f4766
+}
+.mz-bar strong span { color:#ffdf58 }
+.mz-score,.mz-guide {
+  border:2px solid #b9b1ff; background:var(--glass); border-radius:1.25em;
+  box-shadow:0 3px var(--outline),0 7px 18px #21145366
+}
+.mz-score {
+  padding:.3em 1em .3em .6em; height:var(--key); font:700 1em Verdana,sans-serif;
+  font-variant-numeric:tabular-nums; gap:.45em
+}
+.mz-score svg { width:1.74em; height:1.74em; filter:drop-shadow(0 2px #bd5f23) }
+.mz-score i { width:7.6vw; height:.72em; background:#130e36; border:1px solid #897de3; border-radius:1em }
+.mz-score i::before {
+  content:""; display:block; height:100%; width:var(--earned); border-radius:inherit;
+  background:linear-gradient(#fff987,#ffac20); transition:width .3s
+}
+.mz-hint { padding-inline:.72em; gap:.32em }
+#maze .mz-hint[aria-pressed=true],#maze #mazeMusic[aria-pressed=true] {
+  --base:#147f9e; --face:#21b4b2; --rim:#89f5ec
+}
+#mazeMusic[aria-pressed=true] .mute { display:none }
+#mazeMusic[aria-pressed=false] .mute { stroke:#ff7988; filter:drop-shadow(0 1px #461653) }
+.mz-map,.mz-pad,.mz-guide { position:absolute; bottom:var(--bottom) }
+#maze .mz-map {
+  left:var(--x); width:clamp(124px,20vmin,238px); aspect-ratio:1;
+  padding:.4em; border-radius:1.05em; border:2px solid #c3caff; background:var(--glass);
+  box-shadow:0 4px var(--outline),0 7px 18px #21145366
+}
+.mz-map canvas { width:100%; height:100%; image-rendering:auto }
+.mz-map::after {
+  content:"+"; position:absolute; right:-.28em; top:-.28em; width:1.35em;
+  color:#392669; background:#ffdc54; border:2px solid var(--outline); border-radius:50%;
+  font:900 1.12em/1.35 Verdana,sans-serif; text-shadow:none
+}
+#maze .mz-map[aria-expanded=true] {
+  z-index:1; inset:0; margin:auto; width:min(87vmin,800px); height:min(87vmin,800px);
+  background:#201746; box-shadow:0 0 0 125vmax #0d0935b8
+}
+.mz-map[aria-expanded=true]::after { content:"×"; font-size:1.6em }
+.mz-pad {
+  right:var(--x); display:grid; grid-template-columns:repeat(3,var(--key));
+  gap:clamp(4px,.83vmin,10px); grid-template-areas:". up ." "left . right" ". down .";
+  pointer-events:none
+}
+.mz-pad button { height:var(--key); touch-action:none }
+.mz-pad button svg { width:58%; height:58%; filter:drop-shadow(0 2px #3b337c) }
+.mz-pad button[data-dir="0"] { grid-area:up }
+.mz-pad button[data-dir="1"] { grid-area:left }
+.mz-pad button[data-dir="2"] { grid-area:right }
+.mz-pad button[data-dir="3"] { grid-area:down }
+.mz-pad button[data-dir="1"] svg { transform:rotate(-90deg) }
+.mz-pad button[data-dir="2"] svg { transform:rotate(90deg) }
+.mz-pad button[data-dir="3"] svg { transform:rotate(180deg) }
+.mz-pad::after {
+  content:"✦"; grid-area:2/2; display:grid; place-items:center;
+  font-size:1.8em; color:#ffe674; text-shadow:0 2px 3px #453179
+}
+.mz-guide {
+  left:50%; transform:translateX(-50%); padding:.36em .42em .5em 1em;
+  white-space:nowrap; gap:.8em; pointer-events:none
+}
+#maze .mz-next,#maze .mz-again {
+  --face:#fff578; --base:#ffab2f; --rim:#fff8ac; color:#58254b; text-shadow:none;
+  min-height:2.7em; padding:.35em .9em; font-size:1.08em
+}
+.mz-win { position:absolute; inset:0; background:#170d46a8; z-index:2 }
+.mz-win>div {
+  border:4px solid #ffc943; border-radius:1.8em; padding:1em 1.4em 1.55em;
+  background:linear-gradient(#764ade,#412789); box-shadow:inset 0 0 0 4px #fff6aa,0 8px #2a195a
+}
+.mz-win svg { width:4.5em; height:4.5em; filter:drop-shadow(0 5px #ba5a25) }
+.mz-win strong { font-size:1.55em; display:block }
+.mz-win p { margin:.6em auto 1.1em }
+.mz-win button { min-height:2.9em; padding-inline:1em; margin-inline:.25em }
+
+@media (max-aspect-ratio:5/4), (max-width:850px) {
+  .mz-score i { display:none }
+  .mz-bar { gap:.48em }
+  .mz-bar strong { font-size:1.34em }
+  .mz-guide { flex-direction:column; padding:.45em .7em .6em; gap:.35em; font-size:.91em }
+}
+@media (max-width:680px) {
+  #maze { --key:clamp(44px,11.9vw,53px); --bottom:max(14px,env(safe-area-inset-bottom)) }
+  .mz-bar { justify-content:space-between; gap:4px; font-size:clamp(13px,3.8vw,17px) }
+  .mz-bar strong { display:none }
+  .mz-score { padding-inline:.45em .64em; gap:.25em }
+  .mz-hint { padding-inline:.45em; gap:.14em }
+  .mz-guide { flex-direction:row; gap:.35em; font-size:clamp(13px,3.72vw,17px) }
+  #maze .mz-next { min-height:43px; padding-inline:.55em; font-size:1em }
+}
+@media (max-width:680px) and (orientation:portrait) {
+  .mz-map,.mz-pad { bottom:calc(var(--bottom) + 72px) }
+  #maze .mz-map { width:clamp(95px,30vw,145px) }
+  .mz-bar strong {
+    display:block; position:absolute; top:calc(100% + .55em); left:50%;
+    transform:translateX(-50%); font-size:1.45em
+  }
+}
+@media (max-height:560px) {
+  #maze { --key:44px; --bottom:max(9px,env(safe-area-inset-bottom)); font-size:14px }
+  .mz-bar { top:max(6px,env(safe-area-inset-top)) }
+  .mz-bar strong { display:none }
+  .mz-back { margin-right:auto }
+  #maze .mz-map { width:clamp(85px,26vh,132px) }
+  .mz-guide { font-size:13px; padding:.25em .36em .4em .72em; gap:.4em; flex-direction:row }
+  #maze .mz-next { min-height:39px }
+  .mz-pad { gap:4px }
+  .mz-win svg { width:3em; height:3em }
+}
+@media (orientation:landscape) and (max-width:620px) {
+  .mz-guide { flex-direction:column; left:45% }
+}
+@media (prefers-reduced-motion:reduce) {
+  .mz-stars { animation:none; opacity:.38 }
+  #maze button { transition:none }
+}

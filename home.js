@@ -1,5 +1,5 @@
 'use strict';
-window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave}) {
+window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave,check,enterMaze}) {
   const C=window.Craft,art=window.HomeArt,$=id=>document.getElementById(id);
   const dialog=$('builder'),canvas=$('land'),palette=$('palette'),quiz=$('homeQuiz');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -249,13 +249,14 @@ window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave}
       const btn=document.createElement('button');
       btn.className='btn';
       btn.textContent=ch;
-      btn.onclick=()=>{
+      btn.onclick=async()=>{
         if (ch!==question.char) {
           sound([330,247]);
           btn.classList.add('miss');
           $('toyHint').textContent=`再试试！找读 ${question.pinyin} 的字。`;
           return;
         }
+        if (!await check(question)) return;
         const prize=C.lightPlan(state,cell,ch);
         const message=item.key?`${ch} · ${question.pinyin}　${C.planFor(ch).action}`:`答对啦！${ch} · ${question.pinyin}`;
         readAnswer(question,()=>{});
@@ -316,7 +317,11 @@ window.createHome=function({save,sound,readAnswer,silence,speak,syncMusic,leave}
     if (e.pointerId!==drag?.id) return;
     view.hover=-1;
     dirty=true;
-    if (!drag.moved) interact(hit(e));
+    if (!drag.moved) {
+      const cell=hit(e);
+      if (cell<0) enterMaze();
+      else interact(cell);
+    }
     drag=null;
   };
   canvas.onpointercancel=()=>{drag=null;};

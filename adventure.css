@@ -1,0 +1,135 @@
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+:root {
+  --ink:#31235e; --main:#6a43ce; --dark:#482080; --light:#ae78ff;
+  font:800 clamp(16px,1.4vw,22px)/1.5 "Microsoft YaHei","PingFang SC",sans-serif;
+  color:var(--ink); background:#292069
+}
+body {
+  margin:0; min-height:100svh; padding:0 3vw 1.6em;
+  background:radial-gradient(ellipse at 14% 0,#a283ff,transparent 65%),
+    radial-gradient(ellipse at 100% 92%,#4165cf,transparent 60%),#36267c
+}
+body.build {
+  --main:#146dd1; --dark:#183e86; --light:#46bfff;
+  background:radial-gradient(ellipse at 8% 0,#51dfe3,transparent 60%),linear-gradient(145deg,#198ad9,#24429c)
+}
+button,a,input { font:inherit; color:inherit; touch-action:manipulation }
+button,a {
+  border:2px solid var(--ink); border-radius:.95em; background:#fff9e7;
+  box-shadow:inset 0 3px white,inset 0 -4px #ecd0b0,0 4px var(--ink);
+  padding:.52em .92em; font-weight:900; text-decoration:none; text-align:center;
+  transition:transform .12s,filter .12s
+}
+button:disabled { opacity:.64 }
+button:enabled:hover,a:hover { transform:translateY(-2px); filter:brightness(1.04) }
+button:enabled:active,a:active { transform:translateY(3px) }
+:focus-visible { outline:4px solid #ff8140; outline-offset:3px }
+.primary {
+  background:linear-gradient(var(--light),var(--main) 75%); color:#fff; text-shadow:0 2px #381c7055;
+  box-shadow:inset 0 3px #ffffff80,inset 0 -4px var(--dark),0 4px var(--ink)
+}
+h1,h2,p { margin:0 }
+main,header { margin:auto; width:min(100%,1440px) }
+header,.mission,.talk,.controls,.sheet-top,.rank,.turn { display:flex; align-items:center; gap:.65em }
+header { padding:.95em 0 1.15em }
+h1 { font-size:clamp(22px,2.5vw,40px); color:#fff; text-shadow:0 .1em var(--dark); margin-right:auto }
+header button,#back,#close,.turn button { height:2.55em; display:grid; place-content:center; padding:0; min-width:2.55em }
+#back { font:900 1.9em/1 Arial; min-width:1.4em; height:1.4em; border-radius:40% }
+#book { display:flex; align-items:center; gap:.25em; padding:0 .8em; background:#ffdd68; box-shadow:inset 0 3px #fff7aa,inset 0 -4px #ed9736,0 4px var(--ink) }
+#music[aria-pressed=false] { color:#b71f56; text-decoration:line-through }
+main { display:grid; grid-template-columns:1.55fr 1fr; gap:1.3em }
+.land,.lesson,dialog {
+  background:#fffcf1; border:3px solid var(--ink); border-radius:1.8em;
+  box-shadow:0 .38em var(--ink),0 .8em 1.8em #150b5530; overflow:hidden
+}
+.land,.lesson { display:flex; flex-direction:column; min-width:0 }
+.view { position:relative; isolation:isolate; overflow:hidden; flex:1; min-height:clamp(315px,53svh,630px); background:#b2f5ff }
+canvas { position:absolute; inset:0; width:100%; height:100% }
+.rank,.turn,#play { position:absolute }
+.rank {
+  top:.85em; left:.85em; background:#fffdf4ee; padding:.32em .85em;
+  border-radius:2em; box-shadow:0 3px #28166533; font-size:.92em; pointer-events:none
+}
+#stars { color:var(--main); font-size:.92em }
+.turn { left:.8em; bottom:.9em; font-size:.94em }
+#play { right:.8em; bottom:.9em; background:#ffd452 }
+.chat { padding:.5em 1em .6em; border-top:2px solid var(--ink) }
+#reply { display:block; width:100%; padding:0 .2em; min-height:3.1em; background:none; border:0; box-shadow:none }
+.talk,.controls { justify-content:center; padding:.5em 0 .35em }
+.talk button,.controls button { flex:1 0 auto; padding:.56em .46em }
+#engine,.foot { display:block; text-align:center; color:#62557e; font-size:.77em; margin-top:.6em }
+.lesson {
+  box-shadow:inset 0 0 0 .35em #ffe2a0,0 .38em var(--ink);
+  padding:1.3em 1.35em 1.1em; text-align:center
+}
+.mission { justify-content:space-between }
+h2 { font-size:1.24em }
+#mode { color:var(--main); background:#efeaff; border-radius:1em; padding:.28em .8em; font-size:.82em }
+#meter { display:flex; gap:.4em; margin:.8em 0 }
+#meter span { flex:1; border-radius:.8em; background:#ebe4d7; line-height:1.9; color:#7b6e68; font-size:1.05em }
+#meter span.done { color:#713b09; background:#ffd752; box-shadow:inset 0 -3px #ffa12c }
+.task { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.75em }
+#prompt { color:#5b4987 }
+#glyph {
+  background:linear-gradient(#fffae5,#ffdc79); border:3px solid #8b451b; padding:.6em 1em;
+  box-shadow:inset 0 5px #fff, inset 0 -6px #ffb238, 0 .32em #af5626,0 .62em #6332221c;
+  min-width:8em; border-radius:1.15em; margin-bottom:.45em
+}
+#glyph>* { display:block }
+#py { font:900 clamp(30px,4.2vmin,60px)/1.35 Arial; color:#a93826 }
+#char { font-size:clamp(74px,13vmin,160px); line-height:1.22 }
+#sentence { font-size:.95em; background:none; border:none; box-shadow:none; padding:.2em; color:#49366d }
+#sentence b { color:#b32e46 }
+#choices { display:grid; grid-template-columns:repeat(4,1fr); gap:.45em; width:100% }
+#choices button { font-size:clamp(28px,4.6vmin,56px); padding:.14em 0; border-radius:.5em }
+.controls { margin-top:.8em }
+#read { font-size:1.16em; min-width:54% }
+.foot { min-height:1.5em }
+dialog { width:min(94vw,640px); max-height:90dvh; overflow-y:auto; color:var(--ink); padding:1em 1.4em 1.4em }
+dialog::backdrop { background:#160743a6; backdrop-filter:blur(4px) }
+.sheet-top { justify-content:space-between; margin-bottom:1em }
+#content p { margin:.65em 0; font-size:.92em }
+#content button { padding:.45em .74em; margin:0 .4em .7em 0 }
+#content input { width:100%; border:2px solid var(--ink); padding:.6em; border-radius:.8em; margin:.4em 0 .8em; background:white }
+#content .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(2.2em,1fr)); gap:.28em }
+.tiles span { background:#eae4db; border-radius:.45em; text-align:center; line-height:2 }
+.tiles .s1 { background:#ffe18d }
+.tiles .s2 { background:#bcdcff }
+.tiles .s3 { background:#99eaa5 }
+#pop { position:absolute; inset:0; pointer-events:none; display:grid; place-items:center; color:#ffda46; font-size:2em; text-shadow:0 2px 2px #94256c }
+#pop span { grid-area:1/1 }
+@media(max-width:820px) and (orientation:portrait), (max-width:670px) {
+  body { padding:0 2.5vw 1.6em }
+  main { grid-template-columns:1fr; gap:.9em; max-width:590px }
+  header { gap:.35em; padding:.6em 0 .85em; max-width:590px }
+  h1 { font-size:clamp(17px,4.8vw,26px) }
+  #book { padding:0 .36em; font-size:.86em }
+  .view { min-height:clamp(190px,29svh,360px) }
+  .rank { font-size:.75em; top:.55em; left:.55em }
+  .chat { padding:.32em .48em .42em }
+  #reply { font-size:.88em; min-height:2.7em }
+  .lesson { padding:.9em 1em }
+  .talk,.controls { font-size:.88em; gap:.4em }
+  .task { gap:.48em }
+  #meter { margin:.45em 0; font-size:.82em }
+  #char { font-size:58px }
+  #py { font-size:26px }
+  #glyph { padding:.28em .64em; min-width:6.8em }
+  .controls { margin-top:.32em }
+  #engine,.foot { font-size:.72em }
+  .turn,#play { font-size:.82em }
+}
+@media(min-width:671px) and (max-height:720px) {
+  header { padding:.5em 0 .8em }
+  .view { min-height:275px }
+  .lesson { padding:1em }
+  #meter { margin:.5em 0 }
+  .task { gap:.35em }
+  #char { font-size:72px }
+}
+@media(max-width:960px) and (orientation:landscape) {
+  main { grid-template-columns:1.25fr 1fr; gap:.85em }
+  .talk,.controls,.rank { font-size:.8em }
+  .lesson { padding:.9em }
+}

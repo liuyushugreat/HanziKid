@@ -1,6 +1,6 @@
 'use strict';
 // 果冻贪吃蛇：碰撞按格子计算，绘制和点击共用一个透视相机。
-window.createSnake = function ({menu, sound, say, silence, syncMusic, finish, exit}) {
+window.createSnake = function ({menu, sound, say, silence, syncMusic, check, finish, exit}) {
   const $=id=>document.getElementById(id);
   const dialog=$('snake'), canvas=$('snakeIsland'), ctx=canvas.getContext('2d');
   const backdrop=document.createElement('canvas'), talk=$('snakeTalk'), card=$('snakeCard');
@@ -20,8 +20,9 @@ window.createSnake = function ({menu, sound, say, silence, syncMusic, finish, ex
 
   function setMode(next) {
     mode=dialog.dataset.mode=next;
-    card.hidden=next==='play';
+    card.hidden=next==='play' || next==='checking';
     $('snakePause').hidden=next==='won';
+    $('snakePause').disabled=next==='checking';
     $('snakePause').textContent=next==='paused'?'▶':'Ⅱ';
     $('snakePause').setAttribute('aria-label',next==='paused'?'继续':'暂停');
     if (next==='paused') {
@@ -66,6 +67,7 @@ window.createSnake = function ({menu, sound, say, silence, syncMusic, finish, ex
   function open() {
     const items=menu();
     if (dialog.open || !items.length) return false;
+    cancelAnimationFrame(frame);
     dialog.showModal();
     reset(items);
     last=performance.now();
@@ -86,6 +88,7 @@ window.createSnake = function ({menu, sound, say, silence, syncMusic, finish, ex
   $('snakePause').onclick=pause;
   $('snakePlay').onclick=()=>mode==='won'?reset(menu()):pause();
   dialog.onclose=()=>{
+    if (dialog.open) return; // close 事件可能晚于重新开局。
     cancelAnimationFrame(frame);
     silence();
     reaction=null;
@@ -133,10 +136,12 @@ window.createSnake = function ({menu, sound, say, silence, syncMusic, finish, ex
   for (const btn of dialog.querySelectorAll('[data-step]')) btn.onclick=()=>turn(btn.dataset.step);
   dialog.onkeydown=e=>{
     const key={arrowleft:'left',arrowright:'right',arrowup:'up',arrowdown:'down',a:'left',d:'right',w:'up',s:'down'}[e.key.toLowerCase()];
+    if (e.repeat && (key || e.key==='Enter' || e.code==='Space')) return e.preventDefault();
     if (key) { e.preventDefault(); turn(key); }
-    if (e.code==='Space' && !e.repeat && e.target===dialog) { e.preventDefault(); pause(); }
+    if (e.code==='Space' && e.target===dialog) { e.preventDefault(); pause(); }
   };
   canvas.onpointerdown=e=>{
+    if (mode!=='play' || reaction) return;
     swipe=[e.clientX,e.clientY];
     canvas.setPointerCapture(e.pointerId);
   };
@@ -169,12 +174,20 @@ window.createSnake = function ({menu, sound, say, silence, syncMusic, finish, ex
       if (!current.correct) sound([392,196,392,196]);
     });
   }
-  function collide(item) {
-    direction=null;
+  async function collide(item) {
+    direction=swipe=null;
     route=[];
+    dialog.focus({preventScroll:true});
     const correct=item===target;
-    reaction={correct,age:0,done:false,id:item.id};
     if (correct) {
+      // 跟读期间停在相邻格，切后台由跟读框暂停和重试。新一局会创建新的食物对象。
+      setMode('checking');
+      let passed;
+      try { passed=await check({char:item.char,pinyin:item.pinyin}); }
+      catch { passed=false; }
+      if (!dialog.open || mode!=='checking' || target!==item) return;
+      setMode('play');
+      if (passed!==true) return;
       body.unshift(item.id);
       item.button.remove();
       food=food.filter(f=>f!==item);
@@ -182,8 +195,8 @@ window.createSnake = function ({menu, sound, say, silence, syncMusic, finish, ex
       sound([659,880,1047]);
     }
     // 错字留在原地，蛇头退回碰撞前的格子，不会持续触发同一段声音。
+    reaction={correct,age:0,done:false,id:item.id};
     playLine();
-    dialog.focus({preventScroll:true});
   }
   function advance(dt) {
     time+=dt;

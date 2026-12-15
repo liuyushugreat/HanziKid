@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; media-src 'self' file:; connect-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; media-src 'self' file:; connect-src http://127.0.0.1:18765">
   <title>汉字方块世界 · HanziCraft</title>
   <link rel="icon" href="grass.svg">
   <link rel="stylesheet" href="game.css">
@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="snake.css">
   <link rel="stylesheet" href="home.css">
   <link rel="stylesheet" href="mole.css">
+  <link rel="stylesheet" href="maze.css">
+  <link rel="stylesheet" href="echo.css">
   <link rel="stylesheet" href="pointer.css">
 </head>
 <body>
@@ -21,6 +23,7 @@
   <audio id="snakeVoice" src="snake-voice.mp3" preload="metadata"></audio>
   <audio id="moleBeat" src="mole-beat.mp3" loop preload="metadata"></audio>
   <audio id="moleVoice" src="mole-voice.mp3" preload="auto"></audio>
+  <audio id="mazeTrack" src="maze-magic.mp3" loop preload="metadata"></audio>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="home" viewBox="0 0 24 24"><path d="M2 11 12 2l10 9h-3v10h-5v-7h-4v7H5V11Z"/></symbol>
     <symbol id="gear" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 1h6l.6 3 2 .9 2.8-1.2 3 5-2.6 2v2.6l2.6 2-3 5-2.8-1.2-2 .9-.6 3H9l-.6-3-2-.9-2.8 1.2-3-5 2.6-2v-2.6l-2.6-2 3-5 2.8 1.2 2-.9ZM8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0"/></symbol>
@@ -29,6 +32,7 @@
   <main>
     <section class="world" aria-label="我的世界">
       <canvas id="scenery" aria-hidden="true"></canvas>
+      <button id="mazeGate" aria-label="点风景，进入魔法汉字迷宫" title="魔法汉字迷宫"><span>✦ 迷宫</span></button>
       <header>
         <a href="index.html" class="btn square" title="返回识字乐园" aria-label="返回识字乐园"><svg><use href="#home"/></svg></a>
         <h1><img src="grass.svg" alt="">汉字<span>方块</span>世界</h1>
@@ -43,6 +47,10 @@
         </button>
         <button class="btn square" id="settings" aria-label="设置和暂停"><svg><use href="#gear"/></svg></button>
       </header>
+      <nav class="adventure-links" aria-label="425 字冒险">
+        <a class="btn purple" href="adventure.html?mode=pet&amp;from=game">🐲 AI 魔法宠物</a>
+        <a class="btn blue" href="adventure.html?mode=build&amp;from=game">🏰 语音创造世界</a>
+      </nav>
       <button id="snakeGate" class="btn gold">贪吃蛇 <span id="snakeFuel"></span></button>
       <button id="map" class="sign">
         <span><canvas data-sprite="flag"></canvas><strong id="place"></strong></span>
@@ -258,6 +266,7 @@
       </button>
     </template>
   </dialog>
+  <dialog id="maze" aria-label="魔法汉字迷宫"></dialog>
   <script src="data.js"></script>
   <script src="game-data-adapter.js"></script>
   <script src="game-core.js"></script>
@@ -271,6 +280,12 @@
   <script src="snake-voice.js"></script>
   <script src="snake.js"></script>
   <script src="mole.js"></script>
+  <script src="echo-voice.js"></script>
+  <script src="echo-refs.js"></script>
+  <script src="echo-score.js"></script>
+  <script src="echo.js"></script>
+  <script src="maze-art.js"></script>
+  <script src="maze.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
