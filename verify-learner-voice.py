@@ -3,11 +3,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
 
 import learner_voice as speaker
+import kid_store
 
 
 def synthetic_clips():
@@ -81,7 +83,11 @@ def main():
     assert speaker.identify(probe) == "unset"
     assert not speaker.enroll(other)["accepted"]
     assert speaker.enroll(b)["count"] == 2
+    assert not (kid_store.ROOT / "speaker.dpapi").exists()
     assert speaker.enroll(c)["enrolled"]
+    speaker._forget()
+    speaker._model_stamp = None
+    assert speaker.status()["enrolled"]
     assert not speaker.enroll(other)["accepted"]
     assert speaker.identify(probe) == "learner"
     assert speaker.identify(other) == "other"
@@ -92,6 +98,8 @@ def main():
         broken.create_stream.side_effect = RuntimeError
         assert speaker.identify(probe) == "unknown"
     assert speaker.clear() == initial
+    speaker._model_stamp = None
+    assert speaker.status() == initial and not (kid_store.ROOT / "speaker.dpapi").exists()
     assert speaker.identify(probe) == "unset"
     with ThreadPoolExecutor(4) as pool:
         states = list(pool.map(speaker.enroll, [a, b, c] * 2))
@@ -99,9 +107,15 @@ def main():
         results = list(pool.map(speaker.identify, [probe, other] * 3))
         assert results == ["learner", "other"] * 3
     assert speaker.clear() == initial
-    print("PASS: synthetic enrollment, held-out learner, other voice, invalid input, "
+    (kid_store.ROOT / "speaker.dpapi").write_bytes(b"invalid")
+    speaker._model_stamp = None
+    assert speaker.status()["storageError"] and not speaker.enroll(a)["accepted"]
+    assert speaker.identify(probe) == "unknown"
+    assert speaker.clear() == initial
+    print("PASS: encrypted restart, clear, corrupt data, synthetic enrollment, held-out learner, other voice, invalid input, "
           "model failures, concurrency and reset")
 
 
 if __name__ == "__main__":
-    main()
+    with TemporaryDirectory() as temp, patch.object(kid_store, "ROOT", Path(temp)):
+        main()

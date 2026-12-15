@@ -33,20 +33,24 @@ async function test() {
     p.on('request',r=>{
       const url=r.url();
       if ((!url.startsWith(base) && !url.startsWith(files) && !url.startsWith('data:')) ||
-          /\/(?:tutor|speaker\/\w+)$|(?:-voice|cheer-\d)\.mp3/.test(url)) {
+          /\/(?:learning|tutor|speaker\/\w+)$|(?:-voice|cheer-\d)\.mp3/.test(url)) {
         errors.push('unexpected request');return r.abort();
       }
       return r.continue();
     });
     await p.evaluateOnNewDocument(()=>{
       window.tracks=[]; window.requests=0;window.notices=0;window.intents=[];window.blindDemos=0;
-      window.questions=[];window.enrollments=0;
+      window.questions=[];window.enrollments=0;window.learningEvents=[];
       const state=()=>({available:true,count:enrollments,needed:3,enrolled:enrollments===3});
       const denied=location.search.includes('denied');
       const permission=window.testPerm={state:denied?'denied':'granted'};
       navigator.permissions.query=async()=>permission;
       const original=window.fetch;
       window.fetch=async(url,options)=>{
+        if (String(url).endsWith('/learning')) {
+          learningEvents.push(JSON.parse(options.body));
+          return Response.json({known:'天',review:'月',method:'slow',sentences:1,plan:'慢读',note:''});
+        }
         if (String(url).endsWith('/tutor')) {
           const data=JSON.parse(options.body);
           questions.push(data);
@@ -72,6 +76,12 @@ async function test() {
         if (String(url).endsWith('/listen') && intents.length) {
           const {han,speaker}=intents.shift();
           return Response.json({voice:true,start:0,end:13600,text:han,han,speaker,pinyin:[...han].map(()=>'x')});
+        }
+        // The fixture is a prerecorded adult. Keep the real ASR but isolate
+        // the UI test from any enrolled child's voice on this installation.
+        if (String(url).endsWith('/listen')) {
+          const heard=await (await original(url,options)).json();
+          return Response.json({...heard,speaker:'learner'});
         }
         return original(url,options);
       };
@@ -128,8 +138,10 @@ async function test() {
     await send('jiā','一二三四五上山打老虎','other');
     await p.waitForFunction(()=>document.querySelector('#tutorCaption').textContent.includes('自己来读'));
     assert.equal(await p.$eval('#progressCount',e=>e.textContent),'0');
+    assert.deepEqual(await p.evaluate(()=>learningEvents.map(e=>e.action)),['import']);
     await send('一二三四五，上山打老虎。');
     await p.waitForFunction(()=>document.querySelector('#progressCount').textContent==='1');
+    assert.equal(await p.evaluate(()=>learningEvents.at(-1).sentence),0);
     const tab=await browser.newPage();
     await tab.bringToFront();
     await p.waitForFunction(()=>tracks.every(t=>t.readyState==='ended'),{polling:150});
@@ -159,6 +171,10 @@ async function test() {
     await wait('miss');await wait('listen');
     await send('xiǎo');
     await p.waitForSelector('#meter .done');await wait('listen');
+    const grades=await p.evaluate(()=>learningEvents.filter(e=>e.action==='grade'));
+    assert.equal(grades.length,2);
+    assert(grades[0].points<65 && grades[1].points>=65 && grades[1].help==='slow');
+    assert.deepEqual(Object.keys(grades[0]).sort(),['action','blind','char','help','points']);
     assert.equal(await p.evaluate(()=>requests),2);
     console.log('PASS: WebGL pet, reconnect, rest, slow cue, wrong answer, automatic retry');
     await enter('adventure.html?mode=build');
@@ -209,6 +225,7 @@ async function test() {
     await p.waitForFunction(()=>document.querySelector('#tutorMic b')?.textContent==='正在听');
     await p.click('#tutorProfile');
     await p.waitForSelector('#tutorSetup[open] [data-start]',{visible:true});
+    await p.waitForFunction(()=>document.querySelector('#studyReport').textContent.includes('多练：月'));
     await p.click('#tutorSetup [data-start]');
     for (let i=1;i<=3;i++) {
       await p.waitForFunction(n=>document.querySelector('#tutorSetup strong').textContent.includes(`正在听第 ${n} 句`),{},i);

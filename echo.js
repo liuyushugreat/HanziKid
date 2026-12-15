@@ -127,6 +127,7 @@ window.createEcho=function({onChange=()=>{},audible=()=>true,onGrade=()=>{},onHi
     if (item.char) {
       ok=await voice.say(voice.spell(item.pinyin),rate);
       if (ok && level>=2 && !signal.aborted) ok=await voice.say(voice.word(item.pinyin),.8);
+      if (ok && level && !signal.aborted && session) session.help=level>=2?'split':'slow';
     } else {
       if (level>=2) {
         const i=Math.min(item.chars.length-1,session.focus??0);
@@ -268,6 +269,8 @@ window.createEcho=function({onChange=()=>{},audible=()=>true,onGrade=()=>{},onHi
           continue;
         }
         const ok=score.passes(points);
+        talk.grade?.(item,points,turn.help);
+        turn.help=null;
         misses=ok?0:misses+1;
         turn.hints=Math.min(2,misses);
         onGrade(item,ok,heard);
@@ -278,7 +281,8 @@ window.createEcho=function({onChange=()=>{},audible=()=>true,onGrade=()=>{},onHi
         if (ok || misses===1) await say(key,signal);
         if (signal.aborted) return;
         if (ok || maze || item.blind) return finish(ok);
-        await demo(item,signal,Math.min(2,misses));
+        const splitFirst=item.char && talk.study?.method==='split';
+        await demo(item,signal,splitFirst && misses===1?2:Math.min(2,misses));
       }
     } catch (error) {
       if (signal.aborted) return;

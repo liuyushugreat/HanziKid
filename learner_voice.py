@@ -1,4 +1,4 @@
-"""Process-local comparison of segmented mono 16 kHz float32 speech in [-1, 1].
+"""Local comparison of segmented mono 16 kHz float32 speech in [-1, 1].
 
 Call enroll() only during explicit setup with the learner speaking alone.
 Only 'learner' is a positive match. This is not age or liveness detection.
@@ -7,6 +7,7 @@ import hashlib
 import os
 from pathlib import Path
 import threading
+import kid_store
 
 
 # k2-fsa/sherpa-onnx release speaker-recongition-models, checksum.txt
@@ -22,12 +23,30 @@ _lock = threading.Lock()
 _templates = []
 _extractor = None
 _model_stamp = None
+_unreadable = False
 
 
 def _forget():
     for vector in _templates:
         vector.fill(0)
     _templates.clear()
+
+
+def _restore():
+    global _unreadable
+    import numpy as np
+    try:
+        saved = kid_store.read("speaker")
+        if saved is not None:
+            vectors = np.asarray(saved["vectors"], dtype=np.float32)
+            if (saved["model"] != _SHA256 or vectors.shape != (_NEEDED, _extractor.dim)
+                    or not np.allclose(np.linalg.norm(vectors, axis=1), 1, atol=0.001)):
+                raise ValueError("Incompatible profile")
+            _templates.extend(vectors)
+        _unreadable = False
+    except (OSError, KeyError, ValueError, TypeError):
+        # Never silently replace an existing profile that this account cannot decrypt.
+        _unreadable = True
 
 
 def _available():
@@ -53,6 +72,7 @@ def _available():
                 model=str(path), num_threads=1, provider="cpu")
             if config.validate():
                 _extractor = sherpa_onnx.SpeakerEmbeddingExtractor(config)
+                _restore()
     except Exception:
         # Optional dependency, filesystem or model failure: disable only this feature.
         _model_stamp = _extractor = None
@@ -62,8 +82,11 @@ def _available():
 
 def _status():
     available = _available()
-    return {"available": available, "enrolled": len(_templates) == _NEEDED,
-            "count": len(_templates), "needed": _NEEDED}
+    state = {"available": available, "enrolled": len(_templates) == _NEEDED,
+             "count": len(_templates), "needed": _NEEDED}
+    if _unreadable:
+        state["storageError"] = True
+    return state
 
 
 def status():
@@ -72,7 +95,10 @@ def status():
 
 
 def clear():
+    global _unreadable
     with _lock:
+        kid_store.remove("speaker")
+        _unreadable = False
         _forget()
         return _status()
 
@@ -117,9 +143,12 @@ def enroll(samples):
     """Add one consistent sample. Once complete, require clear() to re-enroll."""
     with _lock:
         state = _status()
-        if state["available"] and not state["enrolled"]:
+        if state["available"] and not _unreadable and not state["enrolled"]:
             vector = _embedding(samples, registering=True)
             if vector is not None and all(vector @ t >= _MATCH for t in _templates):
+                if len(_templates) + 1 == _NEEDED:
+                    kid_store.write("speaker", {"model": _SHA256, "vectors": [
+                        t.tolist() for t in [*_templates, vector]]})
                 _templates.append(vector)
                 state.update(count=len(_templates), enrolled=len(_templates) == _NEEDED)
                 return dict(state, accepted=True)
@@ -129,7 +158,10 @@ def enroll(samples):
 def identify(samples):
     """Compare one utterance without adapting the learner's templates."""
     with _lock:
-        if not _available() or len(_templates) < _NEEDED:
+        available = _available()
+        if _unreadable:
+            return "unknown"
+        if not available or len(_templates) < _NEEDED:
             return "unset"
         vector = _embedding(samples, registering=False)
         if vector is None:

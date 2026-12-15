@@ -17,6 +17,7 @@ import sherpa_onnx
 import doudou_chat
 import learner_voice
 import local_models
+import study_memory
 
 MODEL = Path(os.environ["LOCALAPPDATA"]) / "HanziKid/sensevoice"
 HOST, PORT = "127.0.0.1", 18765
@@ -210,12 +211,13 @@ class LocalVoice(BaseHTTPRequestHandler):
         if self.headers.get("Origin") not in (None, ORIGIN):
             return self.respond(403, {})
         if not self.allowed() or self.path not in ("/recognize", "/recognize/zh", "/listen", "/tts", "/tutor",
-                                                  "/speaker/enroll", "/speaker/clear", "/prepare"):
+                                                  "/speaker/enroll", "/speaker/clear", "/prepare", "/learning"):
             return self.respond(403, {})
         length = self.headers.get("Content-Length", "")
-        if self.path in ("/tts", "/tutor", "/speaker/clear", "/prepare"):
+        if self.path in ("/tts", "/tutor", "/speaker/clear", "/prepare", "/learning"):
+            limit = 8192 if self.path == "/learning" else 2048
             if (self.headers.get("Content-Type") != "application/json"
-                    or not re.fullmatch(r"\d{1,4}", length) or not 1 <= int(length) <= 2048):
+                    or not re.fullmatch(r"\d{1,4}", length) or not 1 <= int(length) <= limit):
                 return self.respond(400, {})
             try:
                 data = json.loads(self.rfile.read(int(length)))
@@ -224,6 +226,8 @@ class LocalVoice(BaseHTTPRequestHandler):
                 if self.path == "/prepare":
                     local_models.launch()
                     return self.respond(200, {"chat": doudou_chat.cloud_state(), "speaker": learner_voice.status()})
+                if self.path == "/learning":
+                    return self.respond(200, study_memory.update(data))
                 if self.path == "/speaker/clear":
                     return self.respond(200, learner_voice.clear())
                 if self.path == "/tutor":

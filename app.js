@@ -370,6 +370,10 @@
         statusBar.textContent = `这里有 ${allCards.length} 句，试试说「读第十句」。`;
         say(statusBar.textContent);
       }
+    } else if (/^复习(?:一下)?(?:错字|我读错的字|生字|难字)$/.test(cmd)) {
+      const target=[...(talk?.study?.review||'')].find(ch=>words.has(ch));
+      if (target) read(words.get(target));
+      else say('暂时没有要复习的字。想学下一个字吗？');
     } else if (/^(?:读|念|朗读|听)?下一(?:句(?:话)?|题)$/.test(cmd)) selected.unit && cmd==='下一题'?nextWord():nextSentence();
     else if (/^(?:读|念|朗读|听)?上一句(?:话)?$/.test(cmd)) nextSentence(-1);
     else if (['slow','help'].includes(window.EchoScore.intent(raw))) read(selected,false,true);

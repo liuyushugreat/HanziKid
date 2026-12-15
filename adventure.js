@@ -77,13 +77,13 @@
     }
     return turn;
   }
-  async function say(text,aloud=true) {
+  async function say(text,aloud=true,options={}) {
     $('line').textContent=text;
     if (!aloud || !talk || document.hidden) return;
     const id=turn;
     speaking=true; musicState();
     if (pet) art.react('talk');
-    try { await talk.say(text); }
+    try { await talk.say(text,options); }
     finally {
       if (turn===id) {
         speaking=false;
@@ -225,6 +225,7 @@
     if (!choices.includes(ch)) return;
     const id=interrupt();
     if (ch!==current) {
+      talk?.choiceMiss?.(current);
       course.miss(current); save(); render();
       $('prompt').textContent='再听一遍，读对后还会回来考你哦。';
     } else {
@@ -246,7 +247,12 @@
         {duration:1150,delay:i*16,fill:'both'}).onfinish=()=>s.remove();
     }
   }
-  const hints = () => pet?'小爱果吃鱼跳飞星天好朋友':D.hints(plan);
+  const hints = () => {
+    // Offer a cross-game weak word periodically, without displacing scheduled
+    // reviews or the course's reserved new-word turn.
+    const review=course.state.turn%4===2 ? talk?.study?.review||'' : '';
+    return review+(pet?'小爱果吃鱼跳飞星天好朋友':D.hints(plan));
+  };
   function nextPlan() {
     const keys=Object.keys(D.kinds);
     return {...plan,kind:keys[(keys.indexOf(plan.kind)+1)%keys.length]};
@@ -274,7 +280,7 @@
     if (id!==turn || document.hidden || echo.busy() || speaking || request) return;
     if (sheet.open || row.length===5 || paused && cue==='word') return musicState();
     // 求助时先退出盲测再示范；即使隐藏的句子按钮被触发也不提前透露答案。
-    if (!task.blind) {
+    if (!task.blind && cue!=='chat') {
       if (cue==='sentence' && !choices.length) await demonstrate(task.text);
       if (id!==turn || document.hidden) return;
       if (cue==='hint' || cue==='slow') {
@@ -453,7 +459,7 @@
     if (text) $('line').textContent=text;
   }
   // 只有明确的建造、复习和选课要求可以修改游戏状态，聊天回答只用于显示和朗读。
-  async function direct(text,wish) {
+  async function direct(text,wish,uncertain=false) {
     closeSheet(false);
     const id=interrupt(), weak=course.weak();
     const control=request=new AbortController();
@@ -461,12 +467,12 @@
     musicState();
     if (!wish && !/复习(?:我)?读错|复习错字|^(?:教我读|教我认|我想学|学一下).字?$/.test(text)) {
       try {
-        const reply=await talk.ask(text,control.signal);
+        const reply=await talk.ask(text,control.signal,false,uncertain);
         if (id!==turn || control.signal.aborted) return;
         request=null;
         response(reply.answer,reply.source);
-        if (reply.answer) await say(reply.answer);
-        practice(id);
+        if (reply.answer) await say(reply.answer,true,{chat:true});
+        practice(id,'chat');
         return;
       } catch {
         if (id!==turn || control.signal.aborted) return;
@@ -593,7 +599,7 @@
         const wish=raw.length>=2 && isWish(raw);
         if (!manual && !wish && talk.topic(raw) && !/讲|故事|探险|造句|认字|想学/.test(raw)) return false;
         if (!manual && !wish && !isChat(raw)) return false;
-        await direct(raw,wish);
+        await direct(raw,wish,heard?.speaker==='unknown');
       }
     }
     return true;

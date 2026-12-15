@@ -24,15 +24,20 @@
   const dialog=document.createElement('dialog');
   dialog.id='tutorSetup';
   dialog.innerHTML=`<h2>让豆豆记住我的声音</h2>
-    <p>请家长陪同，让小朋友自己读三句话。只在本机内存中比对，不保存录音。服务重启后需重新登记。</p>
+    <p>请家长陪同，让小朋友自己读三句话。完成后在本机加密保存声音特征，下次自动认出你。不保存录音。</p>
     <p id="tutorPrivacy"></p><strong role="status"></strong>
-    <div><button type="button" data-start>开始登记</button><button type="button" data-clear>忘记声音</button><button type="button" data-close>返回游戏</button></div>`;
+    <div><button type="button" data-start>开始登记</button><button type="button" data-clear>忘记声音</button><button type="button" data-close>返回游戏</button></div>
+    <details><summary>豆豆的学习手记 · 家长查看</summary><p id="studyReport"></p></details>`;
   document.body.append(bar,quiet,caption,profile,dialog);
   let registration, profileState, lastUnknown=0;
   const info=dialog.querySelector('strong'), begin=dialog.querySelector('[data-start]'),
     forget=dialog.querySelector('[data-clear]');
   const samplesToRead=['蓝蓝的天空飘着白云。','小兔子和我一起去公园玩。','我喜欢看天上亮亮的星星。'];
-  const conversation=local?crypto.randomUUID().replaceAll('-',''):'';
+  let conversation=local?crypto.randomUUID().replaceAll('-',''):'';
+  if (local) try {
+    conversation=sessionStorage.getItem('doudou-tab') || conversation;
+    sessionStorage.setItem('doudou-tab',conversation);
+  } catch {}
   let enabled=local, blocked=false, suspended=false, page, stream, ctx, node, pending, generation=0;
   let speech, owner, dispatching=false, lastCaption, after=0, ambientRequest;
   let permission, retryTimer, reminderTimer, muteTimer, micNotice, lastChat=0, denied=false;
@@ -92,7 +97,7 @@
     const binary=body instanceof Int16Array;
     const response=await fetch(host+url,{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',
       headers:{'Content-Type':binary?'application/octet-stream':'application/json'},
-      body:binary?body:JSON.stringify(body),
+      body:binary?body:JSON.stringify(body),keepalive:url==='/learning',
       signal:AbortSignal.any([signal,AbortSignal.timeout(timeout)])});
     if (!response.ok) throw new Error('本机服务暂不可用');
     return response;
@@ -115,19 +120,31 @@
     suppress(); paint(); page?.speaking?.(true);
     try {
       const ac=audioContext();
-      const res=await post('/tts',{text:String(text).slice(0,100)},signal,60000);
-      const buffer=await ac.decodeAudioData(await res.arrayBuffer());
-      if (signal.aborted || document.hidden || ac.state!=='running') return false;
-      const source=ac.createBufferSource();
-      source.buffer=buffer;
-      source.playbackRate.value=Math.max(.5,Math.min(1.35,Number(options?.rate)||1));
-      source.connect(ac.destination);
-      await new Promise(resolve=>{
-        source.onended=resolve;
-        signal.addEventListener('abort',()=>{source.stop(); resolve();},{once:true});
-        source.start();
-        options.onStart?.(buffer.duration/source.playbackRate.value);
-      });
+      // Long chat: start speaking the first sentence while Serena makes the rest.
+      // Lessons stay intact so word highlighting and pronunciation timing agree.
+      const line=String(text).slice(0,100);
+      const split=options.chat && line.length>28 && line.match(/^.{5,28}?[。！？；，](?![”」])(?=.{6})/u);
+      const parts=split?[split[0],line.slice(split[0].length)]:[line];
+      const render=async part=>{
+        const res=await post('/tts',{text:part},signal,60000);
+        return ac.decodeAudioData(await res.arrayBuffer());
+      };
+      let next=render(parts[0]);
+      for (let i=0;i<parts.length;i++) {
+        const buffer=await next;
+        if (!buffer || signal.aborted || document.hidden || ac.state!=='running') return false;
+        const source=ac.createBufferSource();
+        source.buffer=buffer;
+        source.playbackRate.value=Math.max(.5,Math.min(1.35,Number(options?.rate)||1));
+        source.connect(ac.destination);
+        await new Promise(resolve=>{
+          source.onended=resolve;
+          signal.addEventListener('abort',()=>{source.stop(); resolve();},{once:true});
+          source.start();
+          options.onStart?.(buffer.duration/source.playbackRate.value);
+          if (parts[i+1]) next=render(parts[i+1]).catch(()=>null);
+        });
+      }
       return !signal.aborted;
     } catch { return false; }
     finally { if (speech===token) { speech=null; suppress(); paint(); page?.speaking?.(false); } }
@@ -136,6 +153,45 @@
   const lessons=new Map();
   for (const group of window.SENTENCE_GROUPS||[]) for (const {t} of group.items)
     for (const ch of t.match(/[\u3400-\u9fff]/g)||[]) if (!lessons.has(ch)) lessons.set(ch,t);
+  const sentences=(window.SENTENCE_GROUPS||[]).flatMap(group=>group.items.map(item=>item.t));
+  let study={review:'',method:'slow'};
+  // Migrate only curriculum evidence. Never copy full saves, utterances or recordings.
+  function snapshot() {
+    const stored=name=>{try{return JSON.parse(localStorage.getItem(name));}catch{return null;}};
+    const seen=new Set(),weak=new Set(),known=new Set();
+    for (const mode of ['pet','build']) {
+      const cards=stored(`hanzikid-adventure-${mode}-v1`)?.progress?.cards;
+      for (const ch of lessons.keys()) {
+        const card=cards?.[ch];
+        if (!card) continue;
+        if (card.stage>0) seen.add(ch);
+        if (card.stage===3 && !card.retry) known.add(ch);
+        else if (card.misses || card.retry) weak.add(ch);
+      }
+    }
+    const home=stored('shizi-mastered-v1'), game=stored('hanzikid-voxel-game-v1')?.completed;
+    const done=sentences.flatMap((text,i)=>
+      (Array.isArray(home) && home.includes(i) || Array.isArray(game) && game.includes(text))?[i]:[]);
+    return {action:'import',known:[...known].join(''),weak:[...weak].join(''),seen:[...seen].join(''),done};
+  }
+  async function learning(event) {
+    if (!local) return;
+    const report=dialog.querySelector('#studyReport');
+    try {
+      const result=await (await post('/learning',event,new AbortController().signal)).json();
+      study=result;
+      report.textContent=`独立读过 ${result.known.length} / 425 字 · 通过 ${result.sentences} 句\n`+
+        `已会：${result.known||'还在积累'}\n多练：${result.review||'暂时没有'}\n`+
+        `下次：${result.plan}\n${result.note}`;
+    } catch {
+      report.textContent='本机学习手记暂时无法读写。请检查文件夹权限和 Windows 登录账户。';
+    }
+  }
+  function grade(item,points,help) {
+    const target=item.char?{char:item.char}:{sentence:sentences.indexOf(item.text)};
+    learning({action:'grade',...target,points,blind:!!item.blind,help:help||''});
+  }
+  const choiceMiss=char=>learning({action:'choiceMiss',char});
   const topics=[
     [/挖掘机|挖土机/,'它的大铲子是不是很厉害？','大'],
     [/恐龙/,'恐龙走路，咚咚咚！','走'],
@@ -149,10 +205,11 @@
   // 仅在本机分流为聊天后发送短文本，不序列化整份听写结果、录音或声纹。
   const companion=heard=>heard?.speaker==='other' ||
     /我是(?:孩子的|他的|她的)?(?:家长|爸爸|妈妈|爷爷|奶奶|老师)/.test(heard?.han||'');
-  async function ask(text,signal,adult=false) {
+  async function ask(text,signal,adult=false,uncertain=false) {
     const where=page?.context?.() || {};
     const target=[...String(where.target||'')].filter(c=>lessons.has(c)).slice(0,18).join('');
-    const res=await post('/tutor',{text:text.slice(0,100),target,blind:!!where.blind,adult,conversation},signal,18000);
+    const res=await post('/tutor',{text:text.slice(0,100),target,blind:!!where.blind,adult,conversation,
+      ...(uncertain?{uncertain:true}:{})},signal,10500);
     return res.json();
   }
   async function coach(heard,signal) {
@@ -166,7 +223,7 @@
     if (!question && !adult && !link && !requested && performance.now()-lastChat<3200 && lastChat) return;
     let result;
     try {
-      result=await ask(heard.text,signal,adult);
+      result=await ask(heard.text,signal,adult,heard.speaker==='unknown');
     } catch { /* 连接失败时用当前课程提示。 */ }
     if (signal.aborted || document.hidden || paused() || speech || result?.answer==='') return;
     if (where.target!==page?.context?.()?.target) return;
@@ -180,7 +237,7 @@
     lastChat=performance.now();
     page?.response?.(reply,result?.source);
     message(reply);
-    await say(reply);
+    await say(reply,{chat:true});
   }
   async function invite(heard,signal) {
     if (performance.now()-lastUnknown<5000 && lastUnknown) return;
@@ -441,16 +498,17 @@
   function showProfile(state) {
     profileState=state;
     profile.textContent=state?.enrolled?'已认主角':'主角声音';
-    begin.hidden=!state?.available || state.enrolled;
-    forget.hidden=!state?.count;
-    info.textContent=!state?.available?'说话人模型暂不可用。':state.enrolled?
+    begin.hidden=!state?.available || state.enrolled || !!state.storageError;
+    forget.hidden=!state?.count && !state?.storageError;
+    info.textContent=state?.storageError?'无法读取加密声纹，请使用原 Windows 账户。':
+      !state?.available?'说话人模型暂不可用。':state.enrolled?
       '登记好了！短音听不清时，试试说“我来读”再读这个字。':`已读 ${state.count} / ${state.needed} 句。请在安静的地方开始。`;
   }
   async function prepare() {
     try {
       const data=await (await post('/prepare',{},new AbortController().signal)).json();
       dialog.querySelector('#tutorPrivacy').textContent=data.chat==='configured'?
-        '聊天文字和近期上下文由 DeepSeek 处理，请勿说出隐私信息。':'联网聊天未启用或暂不可用，当前使用预设提示。';
+        '聊天文字和近期上下文由 DeepSeek 处理。本机记下学习进度、兴趣类别与教学建议，请勿说出隐私信息。':'联网聊天未启用或暂不可用，当前使用预设提示。';
       if (!registration) showProfile(data.speaker);
     } catch { message('本机语音正在连接，请稍候。'); }
   }
@@ -484,7 +542,9 @@
   }
   profile.onclick=()=>{
     if (speech || dispatching || owner && !owner.receive) return message('等豆豆说完再试一下吧。');
-    reset();dialog.showModal();prepare();
+    reset();
+    dialog.querySelector('details').hidden=!!page?.context?.()?.blind;
+    dialog.showModal();prepare();learning({action:'summary'});
   };
   begin.onclick=async()=>{
     if (registration || !profileState?.available) return;
@@ -505,11 +565,11 @@
     registration?.abort();registration=null;stop();reset();
     if (!enabled && !owner) release();
   };
-  if (local) prepare();
+  if (local) {prepare(); learning(snapshot());}
   window.HanziTalk={bind(options){page=options;start();},say,stop,watch,claim,free,ensure,flush,paint,
     get enabled(){return enabled && !blocked;},get local(){return local;},
     get offline(){return enabled && blocked;},get capturing(){return voiced>0 || dialog.open;},
-    topic,disable,ask,companion,invite,
+    topic,disable,ask,companion,invite,grade,choiceMiss,get study(){return study;},
     get speaking(){return !!speech;},recognize,handle,coach,message};
   paint();
 })();
