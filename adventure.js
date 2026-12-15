@@ -220,7 +220,8 @@
     if (done && !pet) history.push({...plan,letters:[...row]});
     if (!done) current=course.next(hints());
     save(); render(); burst(ch);
-    art.react(pet?'feed':done?'win':'build');
+    if (pet) art.reward(ch);
+    else art.react(done?'win':'build');
     if (pet && (evolved || done)) setTimeout(()=>art.react(evolved?'evolve':'dance'),1350);
     const opened=pet && lastStory?.lock===ch;
     if (opened) delete lastStory.lock;
